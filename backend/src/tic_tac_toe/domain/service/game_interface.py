@@ -9,13 +9,9 @@ from tic_tac_toe.domain.model.player_rating import PlayerRating
 
 class IGameService(ABC):
     """
-    Интерфейс сузился по сравнению с Заданием 1: раньше наружу торчали
-    низкоуровневые куски (validate_field/is_game_over/get_next_move/save_game),
-    которые вызывающий код (route) сам собирал в нужном порядке. Теперь вся
-    последовательность действий одного хода (проверка очереди → валидация →
-    применение → возможный ответ компьютера) — внутренняя ответственность
-    make_move(), а не route'а. Наружу остаются только те 5 операций, которые
-    реально нужны веб-слою по ТЗ.
+    Game operations used by the web layer. The whole sequence of a move (turn check,
+    validation, applying it, the computer's reply) is internal to make_move(), not
+    orchestrated by routes.
     """
 
     @abstractmethod
@@ -23,34 +19,37 @@ class IGameService(ABC):
         pass
 
     @abstractmethod
-    async def get_game_by_id(self, id: UUID) -> Game:
-        """Кидает GameNotFoundError, если игры с таким id нет."""
+    async def get_game_by_id(self, id: UUID, user_id: UUID) -> Game:
+        """
+        Raise GameNotFoundError if there is no such game, and NotParticipantError if
+        user_id is not a participant, unless the game is still waiting for a player
+        (visible to everyone so a would-be joiner can preview it).
+        """
 
     @abstractmethod
     async def get_available_games(self) -> list[Game]:
-        """Игры, ожидающие второго игрока-человека (не vs computer)."""
+        """Games waiting for a second human player (never games against the computer)."""
 
     @abstractmethod
     async def get_finished_games_by_user(self, user_id: UUID) -> list[Game]:
-        """Завершённые (победа или ничья) игры, где пользователь был X или O."""
+        """Finished (won or drawn) games where the user was X or O."""
 
     @abstractmethod
     async def get_top_players(self, n: int) -> list[PlayerRating]:
-        """Топ-N игроков по доле побед (лучшие первыми). n < 1 даёт пустой список."""
+        """Top N players by win ratio, best first. n < 1 gives an empty list."""
 
     @abstractmethod
     async def delete_abandoned_games(self, max_age: timedelta) -> int:
-        """Удаляет игры, ожидающие второго игрока дольше max_age; возвращает число удалённых."""
+        """Delete games waiting for a second player longer than max_age; return the count."""
 
     @abstractmethod
     async def join_game(self, game_id: UUID, user_id: UUID) -> Game:
-        """Кидает GameNotFoundError / GameNotJoinableError."""
+        """Raise GameNotFoundError / GameNotJoinableError."""
 
     @abstractmethod
     async def make_move(self, game_id: UUID, user_id: UUID, new_board: Board) -> Game:
         """
-        Кидает GameNotFoundError / NotParticipantError / InvalidTurnError /
-        InvalidMoveError. Если после хода игрока очередь доходит до
-        компьютера — компьютер тоже ходит внутри этого же вызова, клиент
-        получает уже финальный результат за один запрос.
+        Raise GameNotFoundError / NotParticipantError / InvalidTurnError /
+        InvalidMoveError. If the turn passes to the computer, it moves within this same
+        call, so the client gets the final result in one request.
         """

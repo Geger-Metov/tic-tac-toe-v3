@@ -1,7 +1,7 @@
 [project]
 name = "tic-tac-toe-v3"
 version = "0.5.0"
-description = "Tic-Tac-Toe REST API (FastAPI + SQLAlchemy + PostgreSQL) с Minimax и JWT-аутентификацией"
+description = "Tic-Tac-Toe REST API (FastAPI + SQLAlchemy + PostgreSQL) with a Minimax opponent and JWT authentication"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
@@ -18,15 +18,10 @@ dependencies = [
 ]
 
 [tool.uv]
-# Это приложение, а не библиотека — не нужно собирать и устанавливать сам
-# проект как пакет (в отличие от uv-дефолта для проектов с pyproject.toml).
+# This is an application, not a library: do not build and install the project itself.
 package = false
 
 [dependency-groups]
-# "dev" — специальная группа: uv sync ставит её по умолчанию вместе с
-# основными зависимостями (в отличие от остальных groups, для которых
-# понадобился бы --group <имя>). Для CI/прод-образа эти пакеты не нужны —
-# Dockerfile использует "uv sync --no-dev" (см. Dockerfile).
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
@@ -39,8 +34,7 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-# Позволяет тестам делать "import tic_tac_toe" без --app-dir/PYTHONPATH —
-# pytest сам добавляет src/ в sys.path перед сбором тестов.
+# Lets tests `import tic_tac_toe` without --app-dir/PYTHONPATH.
 pythonpath = ["src"]
 testpaths = ["tests"]
 
@@ -50,24 +44,23 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
-# UP042 (str+Enum -> StrEnum) меняет поведение str() у enum-ов; не трогаем без отдельной проверки.
+# UP042 (str+Enum -> StrEnum) changes str() behavior of enums; not applied without a separate check.
 ignore = ["UP042"]
 
 [tool.ruff.lint.per-file-ignores]
 "migrations/versions/*" = ["E501"]
-# Импорты после правки sys.path / загрузки окружения — намеренно не в начале файла.
+# Imports after the sys.path / environment setup are deliberately not at the top.
 "migrations/env.py" = ["E402"]
 "tests/conftest.py" = ["E402"]
-# Маршруты намеренно превращают доменные исключения в HTTPException без цепочки.
+# Routes deliberately turn domain exceptions into HTTPException without chaining.
 "src/tic_tac_toe/web/route/*" = ["B904"]
 
 [tool.mypy]
 python_version = "3.15"
 
-# Включаем строгий режим (рекомендуется для новых проектов)
 strict = true
 
-# Игнорировать ошибки в сторонних библиотеках, у которых нет типов
+# Ignore missing type stubs of third-party libraries.
 ignore_missing_imports = true
 
 [tool.coverage.run]
@@ -80,6 +73,6 @@ show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
 
-# хз, что за ошибка с импортами
+# Lets Pyright (e.g. in editors) resolve imports from src/.
 [tool.pyright]
 extraPaths = ["src"]

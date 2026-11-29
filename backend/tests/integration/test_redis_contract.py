@@ -1,9 +1,8 @@
 """
-Контрактные тесты хранилищ поверх Redis: одни и те же сценарии идут и против
-in-memory FakeRedis (на нём построены остальные тесты), и против настоящего
-Redis. Так фейк не может незаметно разойтись с реальным поведением команд.
-Версия с настоящим Redis пропускается, если он недоступен
-(docker compose up -d redis).
+Contract tests for the Redis-backed stores: the same scenarios run against the
+in-memory FakeRedis (used by the other tests) and against a real Redis, so the
+fake cannot silently drift from real behaviour. The real-Redis variant is
+skipped if Redis is unavailable (docker compose up -d redis).
 """
 
 import asyncio
@@ -30,14 +29,14 @@ async def _connect_real() -> Redis:
             await client.aclose()
         except Exception:
             pass
-        pytest.skip("Настоящий Redis недоступен (docker compose up -d redis)")
+        pytest.skip("Real Redis is unavailable (docker compose up -d redis)")
     return client
 
 
 @pytest_asyncio.fixture(params=["fake", "real"])
 async def backend(request):
-    """(клиент, pass_time): pass_time(секунды) перематывает время у фейка и
-    честно ждёт у настоящего Redis."""
+    """(client, pass_time): pass_time(seconds) advances the fake's clock and
+    actually sleeps for the real Redis."""
     if request.param == "fake":
         fake = FakeRedis()
 
@@ -82,8 +81,8 @@ async def test_token_expires(backend):
 
 
 async def test_concurrent_claims_have_exactly_one_winner():
-    """Настоящая конкуренция — только против реального Redis: у фейка команды
-    не прерываются между собой, гонку он воспроизвести не может."""
+    """Real concurrency only works against a real Redis: the fake's commands never
+    interleave, so it cannot reproduce the race."""
     client = await _connect_real()
     try:
         store = RefreshTokenStore(client)
@@ -109,14 +108,14 @@ async def test_limiter_blocks_after_max_attempts_then_recovers(backend):
     limiter = LoginRateLimiter(client, max_attempts=3, window_seconds=2)
     login = _login()
     for _ in range(3):
-        await limiter.begin_attempt(login)  # три попытки допустимы
+        await limiter.begin_attempt(login)  # three attempts are allowed
 
     with pytest.raises(TooManyLoginAttemptsError) as exc:
-        await limiter.begin_attempt(login)  # четвёртая — сверх лимита
+        await limiter.begin_attempt(login)  # the fourth exceeds the limit
     assert 1 <= exc.value.retry_after_seconds <= 2
 
     await pass_time(2.3)
-    await limiter.begin_attempt(login)  # окно истекло
+    await limiter.begin_attempt(login)  # the window has expired
 
 
 async def test_limiter_reset_clears_counter(backend):
@@ -151,7 +150,7 @@ async def test_limiter_repairs_counter_without_expiry(backend):
     limiter = LoginRateLimiter(client, max_attempts=5, window_seconds=5)
     login = _login()
     key = f"login_failures:{login}"
-    await client.set(key, "1")  # ключ без срока жизни, как после сбоя между INCR и EXPIRE
+    await client.set(key, "1")  # key without expiry, as after a crash between INCR and EXPIRE
     assert await client.ttl(key) == -1
 
     await limiter.begin_attempt(login)
@@ -161,8 +160,8 @@ async def test_limiter_repairs_counter_without_expiry(backend):
 
 
 async def test_concurrent_attempts_are_capped_at_the_limit():
-    """Настоящая конкуренция — только против реального Redis (у фейка команды
-    не прерываются). Из 50 одновременных попыток допускается ровно max_attempts."""
+    """Real concurrency only works against a real Redis (the fake's commands never
+    interleave). Of 50 simultaneous attempts exactly max_attempts are allowed."""
     client = await _connect_real()
     login = _login()
     limiter = LoginRateLimiter(client, max_attempts=5, window_seconds=5)

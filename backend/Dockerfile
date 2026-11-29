@@ -9,7 +9,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-# Зависимости: слой пересобирается только при смене pyproject.toml / uv.lock.
+# Dependencies: this layer is rebuilt only when pyproject.toml / uv.lock change.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     --mount=type=bind,source=uv.lock,target=uv.lock \
@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.15-slim
 
-# Тот же базовый образ, что и в build: venv ссылается на его интерпретатор.
+# Same base image as the build stage: the venv points at its interpreter.
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

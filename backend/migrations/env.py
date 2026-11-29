@@ -8,19 +8,11 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-# --- Находим пакет tic_tac_toe и добавляем его родительскую директорию в sys.path.
-#
-# Это единственное существенное отклонение от того, что генерирует
-# "alembic init -t async": там подразумевается, что prepend_sys_path в
-# alembic.ini (по умолчанию ".") уже даёт доступ к пакету. У нас так не
-# получится сделать одной статической настройкой, потому что пакет лежит в
-# разных местах в разных средах:
-#   - локально:  <project_root>/src/tic_tac_toe  (см. README: --app-dir src)
-#   - в Docker:  /app/tic_tac_toe                 (см. Dockerfile — специально
-#     скопирован плоско, без промежуточного src/, чтобы слой с зависимостями
-#     не зависел от структуры src/)
-# alembic.ini и migrations/ лежат в корне проекта в обоих случаях, поэтому
-# ищем от него.
+# Locate the tic_tac_toe package and put its parent directory on sys.path. A static
+# prepend_sys_path in alembic.ini cannot cover both layouts:
+#   - locally:   <project_root>/src/tic_tac_toe
+#   - in Docker: /app/tic_tac_toe (copied flat, see the Dockerfile)
+# alembic.ini and migrations/ sit in the project root in both cases, so search from there.
 _project_root = Path(__file__).resolve().parent.parent
 for _candidate in (_project_root / "src", _project_root):
     if (_candidate / "tic_tac_toe").is_dir():
@@ -28,7 +20,7 @@ for _candidate in (_project_root / "src", _project_root):
         break
 else:
     raise RuntimeError(
-        "Не удалось найти пакет tic_tac_toe ни в <project_root>/src, ни в <project_root>"
+        "Could not find the tic_tac_toe package in <project_root>/src or <project_root>"
     )
 
 # this is the Alembic Config object, which provides
@@ -45,8 +37,8 @@ if config.config_file_name is not None:
 from tic_tac_toe.infrastructure.database.base import Base
 from tic_tac_toe.infrastructure.database.config import get_database_url
 
-# Импорт моделей обязателен: только так они регистрируются в Base.metadata,
-# и только тогда autogenerate вообще их увидит.
+# The model imports are required: they register the tables in Base.metadata, which is
+# what autogenerate (and `alembic check`) compares against.
 from tic_tac_toe.infrastructure.persistence.model.game_model import GameModel  # noqa: F401
 from tic_tac_toe.infrastructure.persistence.model.user_model import UserModel  # noqa: F401
 
@@ -70,9 +62,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    # В alembic.ini сознательно нет строки "sqlalchemy.url" (см. комментарий
-    # там же), поэтому здесь, в отличие от дефолтного шаблона, берём URL из
-    # той же функции, что использует само приложение, а не из config.
+    # alembic.ini deliberately has no "sqlalchemy.url"; take the URL from the same
+    # function the app uses.
     url = get_database_url()
     context.configure(
         url=url,
@@ -98,8 +89,7 @@ async def run_async_migrations() -> None:
 
     """
     configuration = config.get_section(config.config_ini_section, {})
-    # Единая точка правды для URL БД — та же, что у приложения
-    # (tic_tac_toe.infrastructure.database.config, переменная DATABASE_URL).
+    # Single source of truth for the DB URL, shared with the app (DATABASE_URL).
     configuration["sqlalchemy.url"] = get_database_url()
 
     connectable = async_engine_from_config(

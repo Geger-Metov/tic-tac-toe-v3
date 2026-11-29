@@ -1,21 +1,21 @@
 class GameNotFoundError(Exception):
-    """Игра с таким id не найдена — веб-слой превращает это в 404."""
+    """No game with this id; the web layer maps it to 404."""
 
 
 class NotParticipantError(Exception):
-    """Пользователь не X и не O в этой игре — веб-слой превращает это в 403."""
+    """The user is neither X nor O in this game; the web layer maps it to 403."""
 
 
 class InvalidTurnError(Exception):
-    """Сейчас не очередь этого игрока (или игра уже окончена/ещё ждёт второго
-    игрока) — веб-слой превращает это в 409."""
+    """Not this player's turn (or the game is finished or still waiting for a second
+    player); the web layer maps it to 409."""
 
 
 class InvalidMoveError(Exception):
-    """Ход не соответствует правилам (не одна клетка, чужой символ и т.п.) —
-    веб-слой превращает это в 400."""
+    """The move breaks the rules (not exactly one cell, wrong symbol, etc.); the web layer
+    maps it to 400."""
 
 
 class GameNotJoinableError(Exception):
-    """Нельзя присоединиться: игра уже заполнена, это игра с компьютером, или
-    попытка присоединиться к собственной игре — веб-слой превращает это в 409."""
+    """Cannot join: the game is full, is against the computer, or is the user's own; the
+    web layer maps it to 409."""

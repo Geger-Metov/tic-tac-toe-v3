@@ -1,9 +1,8 @@
 """
-Проводка Celery: задача зарегистрирована, стоит в расписании и вызывает очистку
-с настроенным сроком. Сами брокер и воркер здесь не нужны — задача
-выполняется локально (Task.apply), а вызов в БД подменён. Тесты синхронные
-намеренно: задача сама вызывает asyncio.run(), что нельзя внутри уже
-работающего event loop.
+Celery wiring: the task is registered, scheduled, and calls cleanup with the
+configured age. No broker or worker is needed: the task runs locally
+(Task.apply) and the DB call is mocked. The tests are intentionally sync: the
+task calls asyncio.run(), which cannot run inside a running event loop.
 """
 
 from datetime import timedelta

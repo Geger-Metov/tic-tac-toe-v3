@@ -19,13 +19,12 @@ from tic_tac_toe.domain.model.player_rating import PlayerRating
 
 
 class FakeGameRepo:
-    """In-memory замена GameRepo — GameService от него зависит только по
-    интерфейсу (save/find_by_id/find_waiting_games), реальная БД тут не нужна:
-    это тест бизнес-логики, а не персистентности."""
+    """In-memory GameRepo replacement: GameService depends only on the interface
+    (save/find_by_id/find_waiting_games); this tests business logic, not persistence."""
 
     def __init__(self) -> None:
         self.store = {}
-        self.ratings = []  # то, что "вернёт БД" на find_top_players
+        self.ratings = []  # what the "DB" returns for find_top_players
         self.last_top_n = None
         self.last_cutoff = None
 
@@ -92,7 +91,7 @@ async def test_create_game_vs_computer_starts_immediately(service):
 async def test_available_games_lists_only_waiting(service):
     alice, bob = uuid4(), uuid4()
     waiting = await service.create_game(creator_id=alice, vs_computer=False)
-    await service.create_game(creator_id=bob, vs_computer=True)  # не должна попасть в список
+    await service.create_game(creator_id=bob, vs_computer=True)  # must not appear in the list
 
     available = await service.get_available_games()
 
@@ -115,7 +114,7 @@ async def test_join_sets_turn_to_creator(service):
 
     assert joined.player_o_id == bob
     assert isinstance(joined.state, PlayerTurn)
-    assert joined.state.player_id == alice  # X (создатель) всегда первый
+    assert joined.state.player_id == alice  # X (the creator) always moves first
 
 
 async def test_joined_game_disappears_from_available(service):
@@ -161,7 +160,7 @@ async def test_move_with_wrong_symbol_rejected(service):
     game = await service.create_game(creator_id=alice, vs_computer=False)
     await service.join_game(game.id, bob)
 
-    board = Board(grid=[[-1, 0, 0], [0, 0, 0], [0, 0, 0]])  # alice — X, а ставит O
+    board = Board(grid=[[-1, 0, 0], [0, 0, 0], [0, 0, 0]])  # alice is X but places O
     with pytest.raises(InvalidMoveError):
         await service.make_move(game.id, alice, board)
 
@@ -183,7 +182,7 @@ async def test_win_is_detected_and_ends_game(service):
     game = await service.create_game(creator_id=alice, vs_computer=False)
     await service.join_game(game.id, bob)
 
-    # X: (0,0),(0,1),(0,2) — победа по верхней строке; O ходит куда угодно между
+    # X: (0,0),(0,1),(0,2) wins on the top row; O plays anywhere in between
     await service.make_move(game.id, alice, Board(grid=[[1, 0, 0], [0, 0, 0], [0, 0, 0]]))
     await service.make_move(game.id, bob, Board(grid=[[1, 0, 0], [0, -1, 0], [0, 0, 0]]))
     await service.make_move(game.id, alice, Board(grid=[[1, 1, 0], [0, -1, 0], [0, 0, 0]]))
@@ -193,7 +192,7 @@ async def test_win_is_detected_and_ends_game(service):
     assert isinstance(final.state, Win)
     assert final.state.player_id == alice
 
-    # ход после победы запрещён
+    # moves after a win are not allowed
     with pytest.raises(InvalidTurnError):
         await service.make_move(game.id, bob, final.board)
 
@@ -213,17 +212,38 @@ async def test_computer_responds_within_same_call(service):
 
 async def test_unknown_game_raises_not_found(service):
     with pytest.raises(GameNotFoundError):
-        await service.get_game_by_id(uuid4())
+        await service.get_game_by_id(uuid4(), uuid4())
 
 
-# ---- история игр -----------------------------------------------------------
+async def test_get_game_by_id_allows_participant(service):
+    alice = uuid4()
+    game = await service.create_game(creator_id=alice, vs_computer=True)
 
-X_WINS = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]  # X берёт верхнюю строку
+    assert (await service.get_game_by_id(game.id, alice)).id == game.id
+
+
+async def test_get_game_by_id_rejects_outsider_on_game_in_progress(service):
+    alice = uuid4()
+    game = await service.create_game(creator_id=alice, vs_computer=True)
+
+    with pytest.raises(NotParticipantError):
+        await service.get_game_by_id(game.id, uuid4())
+
+
+async def test_get_game_by_id_allows_outsider_on_waiting_game(service):
+    game = await service.create_game(creator_id=uuid4(), vs_computer=False)
+
+    assert (await service.get_game_by_id(game.id, uuid4())).id == game.id
+
+
+# ---- game history -----------------------------------------------------------
+
+X_WINS = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]  # X takes the top row
 DRAW = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 0), (1, 2), (2, 1), (2, 0), (2, 2)]
 
 
 async def play_moves(service, game, moves):
-    """Играет ходы по очереди (X первым) за двух людей, возвращает итоговую игру."""
+    """Plays moves in turn (X first) for two humans and returns the resulting game."""
     grid = [[0] * 3 for _ in range(3)]
     players = [(game.player_x_id, 1), (game.player_o_id, -1)]
     result = game
@@ -248,7 +268,7 @@ async def test_created_at_is_set_and_preserved(service):
     )
 
     assert created.created_at is not None
-    assert created.created_at.tzinfo is not None  # UTC, не "наивное" время
+    assert created.created_at.tzinfo is not None  # UTC, not naive time
     assert joined.created_at == created.created_at
     assert after_move.created_at == created.created_at
 
@@ -268,10 +288,10 @@ async def test_finished_games_include_win_and_draw_for_both_players(service):
 async def test_finished_games_exclude_unfinished_and_foreign(service):
     alice, bob, carol, dave = uuid4(), uuid4(), uuid4(), uuid4()
     finished = await play_moves(service, await new_human_game(service, alice, bob), X_WINS)
-    await new_human_game(service, alice, carol)  # идёт, ходов нет
-    await service.create_game(creator_id=alice, vs_computer=False)  # ждёт соперника
-    await service.create_game(creator_id=alice, vs_computer=True)  # идёт против компьютера
-    await play_moves(service, await new_human_game(service, carol, dave), X_WINS)  # чужая
+    await new_human_game(service, alice, carol)  # in progress, no moves
+    await service.create_game(creator_id=alice, vs_computer=False)  # waiting for an opponent
+    await service.create_game(creator_id=alice, vs_computer=True)  # in progress vs the computer
+    await play_moves(service, await new_human_game(service, carol, dave), X_WINS)  # someone else's
 
     history = await service.get_finished_games_by_user(alice)
 
@@ -289,9 +309,9 @@ async def test_finished_games_newest_first(service):
     assert [g.id for g in history] == [second.id, first.id]
 
 
-# ---- лидерборд -------------------------------------------------------------
-# Сам SQL-запрос здесь не проверяется (фейковый репозиторий) — это делают
-# интеграционные тесты. Тут: расчёт коэффициента и поведение сервиса.
+# ---- leaderboard -------------------------------------------------------------
+# The SQL query itself is not tested here (fake repo); integration tests do
+# that. Here: the ratio calculation and service behaviour.
 
 
 def rating(wins, losses, draws, login="p"):
@@ -311,8 +331,8 @@ def test_win_ratio_without_games_is_zero():
 
 
 def test_win_ratio_ranks_like_wins_to_losses_and_draws():
-    """Доля побед упорядочивает игроков так же, как буквальное отношение из ТЗ
-    wins / (losses + draws), но определена и для непобеждённых игроков."""
+    """Win share orders players the same way as the literal ratio
+    wins / (losses + draws), but is also defined for players with no losses or draws."""
     players = [
         rating(5, 0, 0),
         rating(4, 1, 0),
@@ -347,12 +367,12 @@ async def test_top_players_with_non_positive_n_is_empty_and_skips_repo(service):
     assert service._repo.last_top_n is None
 
 
-# ---- очистка брошенных игр ---------------------------------------------------
-# Сам SQL проверяют интеграционные тесты; здесь — логика сервиса и смысл правила.
+# ---- abandoned game cleanup ---------------------------------------------------
+# Integration tests cover the SQL; here: service logic and the rule's meaning.
 
 
 def age_game(service, game, age):
-    """Делает игру старше на age (подменяет created_at в фейковом хранилище)."""
+    """Makes the game older by age (overrides created_at in the fake store)."""
     service._repo.store[game.id] = replace(game, created_at=game.created_at - age)
 
 
@@ -399,5 +419,5 @@ async def test_game_older_than_max_age_is_abandoned_but_a_younger_one_is_not(ser
     waiting = await service.create_game(creator_id=uuid4(), vs_computer=False)
     age_game(service, waiting, timedelta(hours=10))
 
-    assert await service.delete_abandoned_games(timedelta(hours=12)) == 0  # ещё не брошена
-    assert await service.delete_abandoned_games(timedelta(hours=8)) == 1  # уже брошена
+    assert await service.delete_abandoned_games(timedelta(hours=12)) == 0  # not abandoned yet
+    assert await service.delete_abandoned_games(timedelta(hours=8)) == 1  # abandoned

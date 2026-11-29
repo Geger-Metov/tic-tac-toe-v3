@@ -16,11 +16,9 @@ logger = logging.getLogger(__name__)
 
 
 async def _cleanup_abandoned_games(max_age: timedelta) -> int:
-    # Новый engine на каждый запуск, а не общий из database/session.py: задача
-    # вызывается через asyncio.run(), то есть в каждом запуске свой event loop,
-    # а соединения asyncpg привязаны к тому loop, где созданы. Общий пул
-    # со второго запуска упал бы с "attached to a different loop". NullPool —
-    # при запуске раз в час пул нам ни к чему.
+    # A fresh engine per run: asyncio.run() creates a new event loop each time and asyncpg
+    # connections are bound to the loop that made them, so a shared pool would fail with
+    # "attached to a different loop" from the second run. NullPool: no pooling needed.
     engine = create_async_engine(get_database_url(), poolclass=NullPool)
     try:
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -35,15 +33,15 @@ async def _cleanup_abandoned_games(max_age: timedelta) -> int:
 
 @celery_app.task(  # type: ignore[untyped-decorator]
     name=CLEANUP_ABANDONED_GAMES,
-    # Временные сбои (например, БД перезапускается) переживаем повторами с
-    # растущей паузой, но не бесконечно. Повтор безопасен: задача идемпотентна.
+    # Ride out transient failures (e.g. DB restarting) with backoff retries; safe
+    # because the task is idempotent.
     autoretry_for=(Exception,),
     retry_backoff=True,
     retry_backoff_max=300,
     retry_kwargs={"max_retries": 3},
 )
 def cleanup_abandoned_games() -> int:
-    """Удаляет игры, ожидающие второго игрока дольше ABANDONED_GAME_MAX_AGE_HOURS."""
+    """Delete games that waited for a second player longer than ABANDONED_GAME_MAX_AGE_HOURS."""
     deleted = asyncio.run(_cleanup_abandoned_games(get_abandoned_game_max_age()))
     logger.info("Removed %d abandoned waiting game(s)", deleted)
     return deleted

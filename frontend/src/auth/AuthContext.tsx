@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { api, setAuthLostHandler, tokenStore } from "../api/client";
 import type { User } from "../api/types";
-import { AuthContext } from "./auth-context";
+import { AuthContext, PostSignupLoginError } from "./auth-context";
 import type { AuthStatus } from "./auth-context";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  // Токенов нет — сразу «аноним», без лишнего мигания экрана загрузки.
+  // No tokens: start as anonymous to avoid flashing the loading screen.
   const [status, setStatus] = useState<AuthStatus>(() =>
     tokenStore.has() ? "loading" : "anonymous",
   );
@@ -14,12 +14,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     tokenStore.clear();
+    // Forget saved game ids so the next user on this browser starts clean.
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key !== null && key.startsWith("ttt.game")) keys.push(key);
+      }
+      keys.forEach((key) => localStorage.removeItem(key));
+    } catch {
+      /* storage unavailable */
+    }
     setUser(null);
     setStatus("anonymous");
   }, []);
 
-  // При открытии страницы: если токены сохранены — узнаём, кто мы.
-  // Протухший access продлевается внутри api.me() автоматически.
+  // On page load, if tokens are saved, find out who we are. An expired access
+  // token is refreshed automatically inside api.me().
   useEffect(() => {
     let cancelled = false;
     if (!tokenStore.has()) return;
@@ -32,7 +43,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (cancelled) return;
-        // 401 уже сбросил токены; при сетевой ошибке просто покажем вход.
+        // A 401 has already cleared the tokens; on a network error just show
+        // the login form.
         setStatus("anonymous");
       });
     return () => {
@@ -40,20 +52,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Сессию не удалось продлить в любом запросе — выходим.
+  // The session could not be refreshed in any request: log out.
   useEffect(() => {
     setAuthLostHandler(logout);
     return () => setAuthLostHandler(null);
   }, [logout]);
 
-  // Вышли в другой вкладке — выходим и здесь.
+  // Another tab changed the session: follow a logout, or switch user if a
+  // different account logged in there.
+  const userId = user?.id ?? null;
   useEffect(() => {
+    let unmounted = false;
     const onStorage = (e: StorageEvent) => {
-      if (e.key === tokenStore.accessKey && e.newValue === null) logout();
+      if (e.key !== tokenStore.accessKey) return;
+      if (e.newValue === null) {
+        logout();
+      } else if (status === "authenticated") {
+        api
+          .me()
+          .then((me) => {
+            if (!unmounted && me.id !== userId) setUser(me);
+          })
+          .catch(() => {
+            /* ignore: the next request will sort out the session */
+          });
+      }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [logout]);
+    return () => {
+      unmounted = true;
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [logout, status, userId]);
 
   const login = useCallback(async (loginName: string, password: string) => {
     await api.login(loginName, password);
@@ -64,7 +94,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (loginName: string, password: string) => {
       await api.signup(loginName, password);
-      await login(loginName, password);
+      try {
+        await login(loginName, password);
+      } catch (err) {
+        // The account exists now; retrying signup would fail with 409.
+        throw new PostSignupLoginError("Login after signup failed", {
+          cause: err,
+        });
+      }
     },
     [login],
   );

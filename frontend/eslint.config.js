@@ -20,7 +20,7 @@ export default defineConfig([
     },
   },
   {
-    // Playwright-тесты и его конфиг работают в Node, а не в браузере.
+    // Playwright tests and its config run in Node, not in the browser.
     files: ["e2e/**/*.ts", "playwright.config.ts"],
     languageOptions: {
       globals: globals.node,

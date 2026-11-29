@@ -51,21 +51,25 @@ class JwtProvider(IJwtProvider):
         now = datetime.now(UTC)
 
         payload = {
-            "sub": str(
-                user.id
-            ),  # UUID пользователя — то, что просит ТЗ "saving the UUID in the token"
-            "type": token_type,  # отличает access от refresh — без этого одним и тем же
-            # токеном можно было бы пройти оба validate_*_token
+            "sub": str(user.id),
+            # Distinguishes access from refresh; otherwise one token would pass both validators.
+            "type": token_type,
             "iat": now,
             "exp": now + expires_delta,
-            "jti": str(uuid4()),  # уникальный id токена — нужен для отслеживания
-            # одноразовости refreshToken на уровне AuthService
+            # Unique token id, used by AuthService to enforce single-use refresh tokens.
+            "jti": str(uuid4()),
         }
         return jwt.encode(payload, self._secret_key, algorithm=_ALGORITHM)
 
     def _decode(self, token: str) -> dict[str, Any]:
         try:
-            return jwt.decode(token, self._secret_key, algorithms=[_ALGORITHM])
+            # "require" rejects tokens missing any claim we rely on (MissingRequiredClaimError).
+            return jwt.decode(
+                token,
+                self._secret_key,
+                algorithms=[_ALGORITHM],
+                options={"require": ["exp", "iat", "sub", "jti", "type"]},
+            )
         except jwt.PyJWTError as e:
             raise InvalidTokenError(str(e)) from e
 

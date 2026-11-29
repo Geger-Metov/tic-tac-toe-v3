@@ -1,11 +1,10 @@
 """
-Приложение БЕЗ подмены get_db_session: проверяет, что сессия действительно
-создаётся из app.state и что commit происходит ДО отправки ответа.
+App WITHOUT the get_db_session override: checks that the session is really
+created from app.state and that commit happens BEFORE the response is sent.
 
-Остальные интеграционные тесты подменяют get_db_session на общую тестовую
-транзакцию, поэтому настоящую зависимость (engine, фабрика сессий, commit)
-они не проходят вообще. Здесь данные коммитятся по-настоящему, так что тест
-сам убирает за собой созданного пользователя.
+Other integration tests override get_db_session with a shared test
+transaction, so the real dependency (engine, session factory, commit) is never
+exercised. Data is really committed here, so the test deletes its own user.
 """
 
 from collections.abc import AsyncGenerator
@@ -26,7 +25,7 @@ async def real_app(fake_redis: FakeRedis):
     try:
         yield app
     finally:
-        # ASGITransport не запускает lifespan, поэтому закрываем engine сами.
+        # ASGITransport does not run lifespan, so dispose the engine ourselves.
         await app.state.engine.dispose()
 
 
@@ -42,7 +41,7 @@ async def test_app_owns_engine_and_sessionmaker(real_app):
 
 
 async def test_unknown_login_goes_through_real_session(real_client):
-    # Запрос реально ходит в БД (поиск логина) и получает 401, а не 500.
+    # The request really hits the DB (login lookup) and gets 401, not 500.
     response = await real_client.post(
         "/auth/login", json={"login": f"nobody-{uuid4().hex}", "password": "whatever1"}
     )
@@ -58,8 +57,8 @@ async def test_signup_is_committed_before_response(real_app, real_client):
         )
         assert signup.status_code == 201
 
-        # Вход идёт в новой сессии: пользователь виден, только если signup
-        # закоммитился до ответа (scope="function" у DbSession).
+        # Login uses a new session: the user is visible only if signup
+        # committed before the response (DbSession is scope="function").
         auth = await real_client.post("/auth/login", json={"login": login, "password": "secret123"})
         assert auth.status_code == 200
     finally:

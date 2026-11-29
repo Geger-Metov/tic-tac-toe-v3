@@ -12,14 +12,14 @@ from tic_tac_toe.domain.exception.game_exceptions import (
 )
 from tic_tac_toe.domain.model.board import Board
 from tic_tac_toe.domain.model.game import COMPUTER_ID, O_SYMBOL, X_SYMBOL, Game
-from tic_tac_toe.domain.model.game_state import Draw, GameState, PlayerTurn, Win
+from tic_tac_toe.domain.model.game_state import Draw, GameState, PlayerTurn, WaitingForPlayer, Win
 from tic_tac_toe.domain.model.player_rating import PlayerRating
 from tic_tac_toe.domain.service.game_interface import IGameService
 
 _WIN_SCORE = 10
 _DRAW_SCORE = 0
 
-# Клетки доски в плоском кортеже (индекс = строка * 3 + столбец) и все 8 линий.
+# Board cells as a flat tuple (index = row * 3 + column) and all 8 winning lines.
 _LINES = (
     (0, 1, 2),
     (3, 4, 5),
@@ -42,12 +42,10 @@ def _winner(cells: tuple[int, ...]) -> int:
 @cache
 def _minimax_cached(cells: tuple[int, ...], depth: int, is_maximizing: bool) -> int:
     """
-    Минимакс с мемоизацией по (позиция, глубина, чей ход). Всего позиций
-    3^9 = 19683, поэтому кэш ограничен сверху и после первых партий ответ
-    считается за микросекунды (без кэша первый ответ — около 60 тысяч узлов,
-    ~180 мс, и всё это блокировало event loop). Результаты те же, что у
-    наивного перебора: глубина входит в ключ, значит предпочтение быстрых побед
-    сохраняется.
+    Minimax memoized by (position, depth, side to move). There are at most 3^9 = 19683
+    positions, so the cache is bounded and answers take microseconds after the first
+    games (uncached, the first move visits ~60k nodes, ~180 ms, blocking the event loop).
+    Depth is part of the key, so faster wins are still preferred.
     """
     winner = _winner(cells)
     if winner == O_SYMBOL:
@@ -77,17 +75,20 @@ class GameService(IGameService):
     def __init__(self, repo: GameRepo) -> None:
         self._repo = repo
 
-    # ---- публичный интерфейс -------------------------------------------------
+    # ---- public interface -------------------------------------------------
 
     async def create_game(self, creator_id: UUID, vs_computer: bool) -> Game:
         game = Game.create_new(creator_id=creator_id, vs_computer=vs_computer)
         await self._repo.save(game)
         return game
 
-    async def get_game_by_id(self, id: UUID) -> Game:
+    async def get_game_by_id(self, id: UUID, user_id: UUID) -> Game:
         game = await self._repo.find_by_id(id)
         if game is None:
             raise GameNotFoundError(f"Game with id {id} not found")
+        # A waiting game is visible to everyone so that a would-be joiner can preview it.
+        if not game.is_participant(user_id) and not isinstance(game.state, WaitingForPlayer):
+            raise NotParticipantError()
         return game
 
     async def get_available_games(self) -> list[Game]:
@@ -112,7 +113,7 @@ class GameService(IGameService):
         return game
 
     async def join_game(self, game_id: UUID, user_id: UUID) -> Game:
-        # Блокировка строки: два одновременных join не должны оба «успеть».
+        # Row lock: two simultaneous joins must not both succeed.
         game = await self._get_game_for_update(game_id)
 
         if game.player_o_id is not None:
@@ -125,7 +126,7 @@ class GameService(IGameService):
             board=game.board,
             player_x_id=game.player_x_id,
             player_o_id=user_id,
-            # Создатель (X) всегда ходит первым.
+            # The creator (X) always moves first.
             state=PlayerTurn(game.player_x_id),
             created_at=game.created_at,
         )
@@ -133,9 +134,9 @@ class GameService(IGameService):
         return joined_game
 
     async def make_move(self, game_id: UUID, user_id: UUID, new_board: Board) -> Game:
-        # Блокировка строки на всё время хода (вместе с ответом компьютера):
-        # иначе два запроса с одной и той же доской (двойной клик) оба проходят
-        # проверку, и второй затирает ход первого.
+        # Lock the row for the whole move (including the computer's reply); otherwise two
+        # requests with the same board (double click) both pass validation and the second
+        # overwrites the first.
         game = await self._get_game_for_update(game_id)
 
         if not game.is_participant(user_id):
@@ -150,10 +151,8 @@ class GameService(IGameService):
         game = self._apply_move(game, new_board, user_id)
         await self._repo.save(game)
 
-        # Если очередь дошла до компьютера — считаем его ответ сразу же,
-        # синхронно, внутри этого же запроса: клиент никогда не увидит
-        # промежуточное состояние PlayerTurn(COMPUTER_ID) и не должен сам
-        # отдельно "запрашивать ход компьютера".
+        # If it is now the computer's turn, reply within the same request so clients never
+        # see PlayerTurn(COMPUTER_ID) and never need to request the computer's move.
         if isinstance(game.state, PlayerTurn) and game.state.player_id == COMPUTER_ID:
             computer_board = self._compute_best_move(game.board)
             game = self._apply_move(game, computer_board, COMPUTER_ID)
@@ -161,7 +160,7 @@ class GameService(IGameService):
 
         return game
 
-    # ---- валидация и применение хода (чистая логика, без I/O) ---------------
+    # ---- move validation and application (pure logic, no I/O) ---------------
 
     def _validate_move(self, game: Game, user_id: UUID, new_board: Board) -> bool:
         symbol = game.symbol_for(user_id)
@@ -177,7 +176,7 @@ class GameService(IGameService):
         return changes == 1
 
     def _apply_move(self, game: Game, new_board: Board, mover_id: UUID) -> Game:
-        """Возвращает новую Game с обновлённой доской и пересчитанным состоянием."""
+        """Return a new Game with the updated board and recomputed state."""
         new_state: GameState
         winner_symbol = self._check_winner(new_board)
         if winner_symbol != 0:
@@ -187,8 +186,8 @@ class GameService(IGameService):
         else:
             opponent_id = game.opponent_of(mover_id)
             if opponent_id is None:
-                # Невозможно: ходить может только участник игры, а ходы в игре без
-                # соперника отсекаются раньше.
+                # Unreachable: only participants can move, and moves in a game without
+                # an opponent are rejected earlier.
                 raise ValueError("Move made in a game without an opponent")
             new_state = PlayerTurn(opponent_id)
 
@@ -201,7 +200,7 @@ class GameService(IGameService):
             created_at=game.created_at,
         )
 
-    # ---- Minimax для хода компьютера (компьютер всегда играет за O) ---------
+    # ---- Minimax for the computer move (the computer always plays O) ---------
 
     def _compute_best_move(self, board: Board) -> Board:
         best_score = float("-inf")
@@ -225,7 +224,7 @@ class GameService(IGameService):
         return res
 
     def _check_winner(self, board: Board) -> int:
-        """Возвращает 1 (победа X), -1 (победа O) или 0 (нет победителя)."""
+        """Return 1 (X won), -1 (O won) or 0 (no winner)."""
         lines = []
         for i in range(3):
             lines.append([board.get_cell(i, j) for j in range(3)])
@@ -240,11 +239,11 @@ class GameService(IGameService):
 
     def _minimax(self, board: Board, depth: int, is_maximizing: bool) -> int:
         """
-        :param board: текущая доска
-        :param depth: глубина рекурсии (предпочтение быстрых побед)
-        :param is_maximizing: True, если ход компьютера (максимизирующего игрока),
-                              False, если ход человека (минимизирующего)
-        :return: оценка позиции (с точки зрения компьютера)
+        :param board: current board
+        :param depth: recursion depth (used to prefer faster wins)
+        :param is_maximizing: True if it is the computer's (maximizing) turn,
+                              False for the human's (minimizing)
+        :return: position score from the computer's point of view
         """
         return _minimax_cached(_flatten(board), depth, is_maximizing)
 

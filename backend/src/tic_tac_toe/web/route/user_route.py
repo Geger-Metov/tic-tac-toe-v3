@@ -16,9 +16,8 @@ router = APIRouter(
 async def get_user(
     user_id: UUID,
     service: UserServiceDep,
-    # UserAuthenticator: сам факт запроса требует авторизации (ТЗ — "require
-    # authorization for all other endpoints"), но кого именно смотреть — решает
-    # user_id из пути, не текущий пользователь.
+    # Authentication is required (router dependency), but the user looked up is the one
+    # in the path, not the caller.
 ) -> UserResponse:
     user = await service.get_by_id(user_id)
     if user is None:

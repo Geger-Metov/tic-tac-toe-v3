@@ -1,7 +1,8 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import jwt
 import pytest
 
 from tic_tac_toe.datasource.repository.refresh_token_store import RefreshTokenStore
@@ -25,7 +26,7 @@ class FakeUserService:
     def add(self, login, password):
         user = User(
             id=uuid4(), login=login, password_hash=password
-        )  # "хэш" = сам пароль, для теста
+        )  # "hash" = the password itself, for the test
         self.users[user.id] = user
         return user
 
@@ -72,7 +73,7 @@ async def fail_login(service, login, times, password="wrong-password"):
             await service.authenticate(login, password)
 
 
-# ---- токены ----------------------------------------------------------------
+# ---- tokens ----------------------------------------------------------------
 
 
 async def test_authenticate_returns_working_pair(service, users):
@@ -89,6 +90,24 @@ async def test_authenticate_wrong_password(service, users):
 
     with pytest.raises(InvalidCredentialsError):
         await service.authenticate("alice", "nope")
+
+
+def test_token_without_jti_claim_is_rejected():
+    secret = "unit-test-secret-key-0123456789-abcdef"
+    provider = JwtProvider(secret, timedelta(minutes=15), REFRESH_EXPIRES)
+    now = datetime.now(UTC)
+    token = jwt.encode(
+        {
+            "sub": str(uuid4()),
+            "type": "access",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+    assert provider.validate_access_token(token) is False
 
 
 async def test_refresh_token_not_accepted_as_access(service, users):
@@ -122,7 +141,7 @@ async def test_rotation_chain_works(service, users):
 
 
 async def test_unknown_refresh_token_rejected(users, fake_redis):
-    # валидный по подписи refresh, но выпущенный "мимо" хранилища
+    # refresh token with a valid signature but issued outside the store
     provider = make_provider()
     user = users.add("alice", "secret123")
     service = build_service(users, fake_redis, provider)
@@ -154,7 +173,7 @@ async def test_token_signed_with_other_secret_rejected(service, users):
         await service.get_user_id_from_access_token(forged)
 
 
-# ---- refresh-токены в Redis ------------------------------------------------
+# ---- refresh tokens in Redis ------------------------------------------------
 
 
 def refresh_key(token):
@@ -185,14 +204,14 @@ async def test_refresh_rejected_after_store_ttl_expires(service, users, fake_red
     users.add("alice", "secret123")
     _, refresh = await service.authenticate("alice", "secret123")
 
-    # JWT по своим часам ещё действителен, но запись в Redis уже истекла
+    # the JWT itself is still valid, but the Redis entry has expired
     fake_redis.advance(REFRESH_EXPIRES.total_seconds() + 1)
 
     with pytest.raises(InvalidTokenError):
         await service.refresh_access_token(refresh)
 
 
-# ---- защита логина от перебора --------------------------------------------
+# ---- brute-force protection --------------------------------------------
 
 
 async def test_login_locks_after_max_failures_even_with_correct_password(service, users):
@@ -227,17 +246,16 @@ async def test_login_unlocks_after_window(service, users, fake_redis):
 async def test_successful_login_resets_failure_counter(service, users):
     users.add("alice", "secret123")
     await fail_login(service, "alice", 4)
-    await service.authenticate("alice", "secret123")  # сброс счётчика
+    await service.authenticate("alice", "secret123")  # resets the counter
 
-    await fail_login(service, "alice", 4)  # снова 4 неудачи — до блокировки не дошло
+    await fail_login(service, "alice", 4)  # 4 failures again: not locked out
 
     access, _ = await service.authenticate("alice", "secret123")
     assert access
 
 
 async def test_unknown_login_is_limited_too(service):
-    """Иначе по тому, наступает ли блокировка, можно было бы узнавать,
-    существует ли такой пользователь."""
+    """Otherwise whether a lockout happens would reveal whether the user exists."""
     await fail_login(service, "ghost", 5)
 
     with pytest.raises(TooManyLoginAttemptsError):
@@ -255,10 +273,10 @@ async def test_lock_is_per_login(service, users):
 
 
 async def test_failure_counter_without_ttl_gets_expiry(fake_redis):
-    """Если процесс умер между INCR и EXPIRE, ключ остался бы без срока жизни
-    и блокировка стала бы вечной — следующая неудача должна это починить."""
+    """If the process died between INCR and EXPIRE the key would have no expiry
+    and the lock would be permanent; the next failure must repair it."""
     limiter = LoginRateLimiter(fake_redis, max_attempts=5, window_seconds=60)
-    await fake_redis.set("login_failures:alice", "1")  # без EX
+    await fake_redis.set("login_failures:alice", "1")  # no EX
     assert await fake_redis.ttl("login_failures:alice") == -1
 
     await limiter.begin_attempt("alice")
@@ -267,26 +285,26 @@ async def test_failure_counter_without_ttl_gets_expiry(fake_redis):
 
 
 async def test_blocked_attempts_do_not_extend_the_lock(service, users, fake_redis):
-    """Окно отсчитывается от первой попытки: настойчивые попытки во время
-    блокировки её не продлевают."""
+    """The window is counted from the first attempt; further attempts while
+    locked do not extend it."""
     users.add("alice", "secret123")
     await fail_login(service, "alice", 5)
 
     fake_redis.advance(30)
     with pytest.raises(TooManyLoginAttemptsError):
-        await service.authenticate("alice", "secret123")  # заблокированная попытка
-    fake_redis.advance(31)  # с первой попытки прошло 61 с
+        await service.authenticate("alice", "secret123")  # attempt while locked
+    fake_redis.advance(31)  # 61 s since the first attempt
 
     access, _ = await service.authenticate("alice", "secret123")
     assert access
 
 
-# ---- гонка: параллельные попытки не обходят лимит ----------------------------
+# ---- race: concurrent attempts cannot bypass the limit ----------------------------
 
 
 class InterleavingUserService(FakeUserService):
-    """Отдаёт управление при поиске пользователя, чтобы параллельные запросы
-    гарантированно перемешались, и считает реальные проверки пароля."""
+    """Yields control during user lookup so concurrent requests interleave, and
+    counts real password checks."""
 
     def __init__(self):
         super().__init__()
@@ -297,8 +315,8 @@ class InterleavingUserService(FakeUserService):
         return await super().get_by_login(login)
 
     async def verify_password(self, user, password):
-        # Считаем только проверки реального пользователя (как и раньше):
-        # проверка против пустышки при user=None не должна попадать в счётчик.
+        # Count only checks for real users: the dummy check when user=None
+        # must not be counted.
         if user is not None:
             self.password_checks += 1
         return await super().verify_password(user, password)
@@ -306,10 +324,10 @@ class InterleavingUserService(FakeUserService):
 
 async def test_concurrent_attempts_cannot_exceed_the_limit(fake_redis):
     """
-    Регрессия на гонку: схема "прочитать счётчик → проверить пароль → записать
-    неудачу" пропускала к проверке пароля ВСЕ одновременные запросы (все читали
-    счётчик 0). Попытка должна засчитываться до проверки, поэтому из 20
-    параллельных запросов пароль проверяется ровно 5 раз, остальные получают отказ.
+    Race regression: a "read counter -> check password -> record failure" flow
+    let ALL concurrent requests through (all read counter 0). The attempt must
+    be counted before the check, so of 20 concurrent requests the password is
+    checked exactly 5 times and the rest are rejected.
     """
     users = InterleavingUserService()
     users.add("alice", "secret123")

@@ -55,7 +55,7 @@ async def test_join_game_starts_turn_order(client):
     body = response.json()
     assert body["player_o_id"] == bob_id
     assert body["state"]["status"] == "PLAYER_TURN"
-    assert body["state"]["player_id"] == alice_id  # X ходит первым
+    assert body["state"]["player_id"] == alice_id  # X moves first
 
 
 async def test_cannot_join_own_game(client):
@@ -114,7 +114,7 @@ async def test_computer_responds_to_move(client):
     assert response.status_code == 200
     grid = response.json()["board"]["grid"]
     o_count = sum(row.count(-1) for row in grid)
-    assert o_count == 1  # компьютер сходил один раз внутри того же запроса
+    assert o_count == 1  # the computer moved once within the same request
 
 
 async def test_get_nonexistent_game_404(client):
@@ -123,6 +123,40 @@ async def test_get_nonexistent_game_404(client):
     response = await client.get("/game/00000000-0000-0000-0000-000000000099", headers=headers)
 
     assert response.status_code == 404
+
+
+async def test_get_game_rejects_outsider_on_game_in_progress(client):
+    _, alice_headers = await _signup(client, "alice_priv")
+    _, eve_headers = await _signup(client, "eve_priv")
+    created = await client.post("/game", json={"vs_computer": True}, headers=alice_headers)
+    game_id = created.json()["id"]
+
+    response = await client.get(f"/game/{game_id}", headers=eve_headers)
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "You are not a participant of this game"
+
+
+async def test_get_game_allows_participant(client):
+    _, alice_headers = await _signup(client, "alice_part")
+    created = await client.post("/game", json={"vs_computer": True}, headers=alice_headers)
+    game_id = created.json()["id"]
+
+    response = await client.get(f"/game/{game_id}", headers=alice_headers)
+
+    assert response.status_code == 200
+    assert response.json()["id"] == game_id
+
+
+async def test_get_game_allows_outsider_on_waiting_game(client):
+    _, alice_headers = await _signup(client, "alice_wait")
+    _, bob_headers = await _signup(client, "bob_wait")
+    created = await client.post("/game", json={"vs_computer": False}, headers=alice_headers)
+    game_id = created.json()["id"]
+
+    response = await client.get(f"/game/{game_id}", headers=bob_headers)
+
+    assert response.status_code == 200
 
 
 async def test_get_user_by_id(client):
@@ -142,13 +176,13 @@ async def test_get_unknown_user_404(client):
     assert response.status_code == 404
 
 
-# ---- история игр -----------------------------------------------------------
+# ---- game history -----------------------------------------------------------
 
 X_WINS = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]
 
 
 async def _play_moves(client, game_id, players, moves):
-    """players = [(headers_X, 1), (headers_O, -1)]; ходы по очереди, X первым."""
+    """players = [(headers_X, 1), (headers_O, -1)]; moves alternate, X first."""
     grid = [[0] * 3 for _ in range(3)]
     response = None
     for i, (row, col) in enumerate(moves):
@@ -201,15 +235,17 @@ async def test_history_lists_finished_games_for_both_players(client):
         assert body[0]["state"]["status"] == "WIN"
         assert body[0]["created_at"]
 
-    # посторонний пользователь чужую историю не видит
+    # an unrelated user does not see someone else's history
     assert (await client.get("/game/history", headers=carol)).json() == []
 
 
 async def test_history_excludes_unfinished_games(client):
     _, alice = await _signup(client, "hist_unfinished_a")
     _, bob = await _signup(client, "hist_unfinished_b")
-    await client.post("/game", json={"vs_computer": True}, headers=alice)  # идёт
-    await client.post("/game", json={"vs_computer": False}, headers=alice)  # ждёт соперника
+    await client.post("/game", json={"vs_computer": True}, headers=alice)  # in progress
+    await client.post(
+        "/game", json={"vs_computer": False}, headers=alice
+    )  # waiting for an opponent
     finished_id = await _finished_human_game(client, alice, bob)
 
     response = await client.get("/game/history", headers=alice)

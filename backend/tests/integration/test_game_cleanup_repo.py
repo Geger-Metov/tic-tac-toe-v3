@@ -29,8 +29,8 @@ async def _existing(session, games):
 
 
 async def test_deletes_only_old_games_that_wait_for_a_player(db_session):
-    """Реальный SQL. Откат фикстуры вернёт всё на место, в том числе чужие
-    старые игры в ожидании, если они есть в dev-БД и тоже попали под удаление."""
+    """Real SQL. The fixture rollback restores everything, including any other
+    old waiting games in the dev DB that were deleted too."""
     repo = GameRepo(db_session)
     old_waiting = _game(WaitingForPlayer(), timedelta(days=2))
     fresh_waiting = _game(WaitingForPlayer(), timedelta(minutes=5))
@@ -57,7 +57,9 @@ async def test_cutoff_is_exclusive_of_newer_games(db_session):
     await repo.save(waiting)
 
     await repo.delete_abandoned_waiting(datetime.now(UTC) - timedelta(hours=3))
-    assert await _existing(db_session, [waiting]) == {waiting.id}  # моложе порога — на месте
+    assert await _existing(db_session, [waiting]) == {
+        waiting.id
+    }  # younger than the threshold: kept
 
     await repo.delete_abandoned_waiting(datetime.now(UTC) - timedelta(hours=1))
-    assert await _existing(db_session, [waiting]) == set()  # старше порога — удалена
+    assert await _existing(db_session, [waiting]) == set()  # older than the threshold: deleted

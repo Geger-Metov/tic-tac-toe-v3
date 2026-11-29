@@ -11,8 +11,7 @@ class UserModel(Base):
     __tablename__ = "users"
 
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
-    # unique=True — на уровне БД гарантирует уникальность логина даже при
-    # гонке параллельных запросов регистрации (то, что не покрыть одной
-    # только проверкой "такой login уже есть?" в сервисе перед сохранением).
+    # unique=True enforces login uniqueness even when concurrent registrations race
+    # past the service-level "login already taken?" check.
     login: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))

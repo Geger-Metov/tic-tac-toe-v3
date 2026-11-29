@@ -1,6 +1,6 @@
 import pytest
 
-X_WINS = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]  # X берёт верхнюю строку
+X_WINS = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]  # X takes the top row
 DRAW_MOVES = [(0, 0), (0, 1), (0, 2), (1, 1), (1, 0), (1, 2), (2, 1), (2, 0), (2, 2)]
 NIL_UUID = "00000000-0000-0000-0000-000000000000"  # COMPUTER_ID
 
@@ -14,7 +14,7 @@ async def _signup(client, login: str, password: str = "secret123") -> dict:
 
 
 async def _play_human_game(client, x_headers, o_headers, moves):
-    """Создаёт игру X против O и играет ходы по очереди (X первым)."""
+    """Creates an X vs O game and plays the moves in turn (X first)."""
     created = await client.post("/game", json={"vs_computer": False}, headers=x_headers)
     game_id = created.json()["id"]
     await client.post(f"/game/{game_id}/join", headers=o_headers)
@@ -35,7 +35,7 @@ async def _play_human_game(client, x_headers, o_headers, moves):
 
 
 async def _play_out_vs_computer(client, headers):
-    """Человек ходит в первую свободную клетку, пока игра не закончится."""
+    """The human plays the first free cell until the game ends."""
     created = await client.post("/game", json={"vs_computer": True}, headers=headers)
     game = created.json()
     for _ in range(9):
@@ -91,17 +91,17 @@ async def test_leaderboard_ranks_by_win_ratio(client):
     eve = await _signup(client, "lb_eve")
     frank = await _signup(client, "lb_frank")
 
-    await _play_human_game(client, alice, bob, X_WINS)  # alice побеждает
-    await _play_human_game(client, alice, bob, X_WINS)  # alice побеждает
-    await _play_human_game(client, bob, alice, X_WINS)  # bob побеждает
-    await _play_human_game(client, carol, dave, DRAW_MOVES)  # ничья
-    await _play_human_game(client, eve, frank, X_WINS)  # eve побеждает
+    await _play_human_game(client, alice, bob, X_WINS)  # alice wins
+    await _play_human_game(client, alice, bob, X_WINS)  # alice wins
+    await _play_human_game(client, bob, alice, X_WINS)  # bob wins
+    await _play_human_game(client, carol, dave, DRAW_MOVES)  # draw
+    await _play_human_game(client, eve, frank, X_WINS)  # eve wins
 
-    # В dev-БД могут лежать чужие данные, поэтому смотрим только на своих.
+    # The dev DB may hold other data, so only look at our own players.
     ours = [e for e in await _leaderboard(client, alice) if e["login"].startswith("lb_")]
 
-    # eve 1/1, alice 2/3, bob 1/3, потом нули: при равной доле и равных
-    # победах порядок по логину (carol, dave, frank).
+    # eve 1/1, alice 2/3, bob 1/3, then zeros: ties on win share and wins
+    # are ordered by login (carol, dave, frank).
     assert [e["login"] for e in ours] == [
         "lb_eve",
         "lb_alice",
@@ -143,15 +143,17 @@ async def test_leaderboard_limits_to_n(client):
 
 async def test_leaderboard_ignores_unfinished_games(client):
     alice = await _signup(client, "lb_unfinished")
-    await client.post("/game", json={"vs_computer": False}, headers=alice)  # ждёт соперника
-    await client.post("/game", json={"vs_computer": True}, headers=alice)  # идёт
+    await client.post(
+        "/game", json={"vs_computer": False}, headers=alice
+    )  # waiting for an opponent
+    await client.post("/game", json={"vs_computer": True}, headers=alice)  # in progress
 
     assert [e for e in await _leaderboard(client, alice) if e["login"] == "lb_unfinished"] == []
 
 
 async def test_leaderboard_excludes_computer_but_counts_games_against_it(client):
     alice = await _signup(client, "lb_vs_computer")
-    await _play_out_vs_computer(client, alice)  # человек не может обыграть минимакс
+    await _play_out_vs_computer(client, alice)  # a human cannot beat minimax
 
     board = await _leaderboard(client, alice)
 

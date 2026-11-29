@@ -4,16 +4,14 @@ import time
 
 class FakeRedis:
     """
-    Минимальная in-memory замена redis.asyncio.Redis (с decode_responses=True)
-    ровно под те команды, что использует приложение: set/get/getdel/incr/ttl/
-    expire/delete. Нужна, чтобы тесты не зависели от запущенного Redis.
+    Minimal in-memory stand-in for redis.asyncio.Redis (decode_responses=True)
+    covering only the commands the app uses: set/get/getdel/incr/ttl/expire/delete.
 
-    Время управляемое: advance(seconds) "перематывает" часы, поэтому проверка
-    TTL не требует sleep(). Поведение команд повторяет настоящий Redis
-    (контрактные тесты tests/integration/test_redis_contract.py гоняют одни и
-    те же сценарии и против этого фейка, и против реального Redis):
-      * SET без EX сбрасывает TTL, INCR его сохраняет;
-      * TTL: -2 — ключа нет, -1 — ключ без срока жизни, иначе остаток в секундах.
+    Time is controllable: advance(seconds) moves the clock, so TTL checks need
+    no sleep(). Behaviour mirrors real Redis (see
+    tests/integration/test_redis_contract.py):
+      * SET without EX clears the TTL, INCR keeps it;
+      * TTL: -2 = no such key, -1 = no expiry, otherwise seconds remaining.
     """
 
     def __init__(self) -> None:
@@ -21,7 +19,7 @@ class FakeRedis:
         self._expires: dict[str, float] = {}
         self._offset = 0.0
 
-    # ---- время ----------------------------------------------------------
+    # ---- time ----------------------------------------------------------
 
     def _now(self) -> float:
         return time.monotonic() + self._offset
@@ -35,7 +33,7 @@ class FakeRedis:
             self._data.pop(key, None)
             self._expires.pop(key, None)
 
-    # ---- команды --------------------------------------------------------
+    # ---- commands --------------------------------------------------------
 
     async def set(self, name: str, value, ex: int | None = None) -> bool:
         self._data[name] = str(value)
@@ -57,7 +55,7 @@ class FakeRedis:
     async def incr(self, name: str) -> int:
         self._purge(name)
         value = int(self._data.get(name, "0")) + 1
-        self._data[name] = str(value)  # TTL у существующего ключа сохраняется
+        self._data[name] = str(value)  # an existing key keeps its TTL
         return value
 
     async def ttl(self, name: str) -> int:

@@ -60,8 +60,8 @@ async def login(request_data: JwtRequest, service: AuthServiceDep) -> JwtRespons
     return JwtResponse(accessToken=access, refreshToken=refresh)
 
 
-# Оба refresh-эндпоинта открыты (без Bearer): клиент приходит сюда именно
-# потому, что accessToken уже протух.
+# Both refresh endpoints are public (no Bearer): clients call them because the access
+# token has already expired.
 @router.post("/token/access")
 async def refresh_access_token(
     request_data: RefreshJwtRequest,
@@ -88,7 +88,7 @@ async def refresh_refresh_token(
 
 @router.get("/me")
 async def me(user_id: CurrentUserId, service: UserServiceDep) -> UserResponse:
-    """Информация о пользователе по accessToken."""
+    """Return the user identified by the access token."""
     user = await service.get_by_id(user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

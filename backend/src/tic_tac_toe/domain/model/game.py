@@ -5,16 +5,13 @@ from uuid import UUID, uuid4
 from tic_tac_toe.domain.model.board import Board
 from tic_tac_toe.domain.model.game_state import GameState, PlayerTurn, WaitingForPlayer
 
-# Значения клеток на доске: см. Board — 0 пусто, 1 — X, -1 — O.
+# Cell values on the board: 0 = empty, 1 = X, -1 = O.
 X_SYMBOL = 1
 O_SYMBOL = -1
 
-# Зарезервированный UUID для "компьютера" как участника игры — это nil UUID
-# (RFC 4122 §4.1.7: все биты нулевые). uuid4() никогда не сгенерирует такое
-# значение случайно, поэтому коллизий с настоящими пользователями не бывает.
-# Благодаря этому GameState (PlayerTurn/Win) может всегда хранить обычный UUID,
-# не заводя отдельную ветку "а может, это был компьютер" в каждом месте, где
-# используется победитель/чей сейчас ход.
+# Reserved id for the computer player: the nil UUID, which uuid4() never produces, so it
+# cannot collide with a real user. This lets PlayerTurn/Win always hold a plain UUID
+# without special-casing the computer.
 COMPUTER_ID: UUID = UUID(int=0)
 
 
@@ -23,20 +20,18 @@ class Game:
     id: UUID
     board: Board
     player_x_id: UUID
-    # None — ждём второго игрока-человека; COMPUTER_ID — играем с компьютером;
-    # иначе — UUID второго игрока-человека, который уже присоединился.
+    # None: waiting for a second human; COMPUTER_ID: playing the computer; otherwise the
+    # joined human's id.
     player_o_id: UUID | None
     state: GameState
-    # Дата создания игры (UTC). Неизменна на всём жизненном цикле игры —
-    # каждый раз, когда мы пересобираем Game после хода/join, её нужно
-    # переносить как есть (см. game_service_impl.py).
+    # Creation time (UTC); immutable, so it must be copied whenever a Game is rebuilt
+    # after a move or join (see game_service_impl.py).
     created_at: datetime
 
     @classmethod
     def create_new(cls, creator_id: UUID, vs_computer: bool) -> Game:
-        """Создатель всегда играет за X. Если соперник — компьютер, он сразу
-        занимает слот O и создатель сразу же может ходить; если соперник —
-        человек, слот O пустует до join_game()."""
+        """The creator always plays X. Against the computer it takes the O slot at once and
+        the creator moves first; against a human the O slot stays empty until join_game()."""
         if vs_computer:
             return cls(
                 id=uuid4(),
@@ -63,7 +58,7 @@ class Game:
         return user_id == self.player_x_id or user_id == self.player_o_id
 
     def symbol_for(self, user_id: UUID) -> int:
-        """Кидает ValueError, если user_id не участвует в этой игре."""
+        """Raise ValueError if user_id is not in this game."""
         if user_id == self.player_x_id:
             return X_SYMBOL
         if user_id == self.player_o_id:

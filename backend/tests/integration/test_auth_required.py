@@ -3,9 +3,9 @@ import pytest
 ANY_UUID = "00000000-0000-0000-0000-000000000099"
 BOARD = {"board": {"grid": [[0, 0, 0], [0, 0, 0], [0, 0, 0]]}}
 
-# Каждый защищённый эндпоинт, с корректным запросом (чтобы 401 нельзя было
-# спутать с 422 от валидации тела). Открытыми остаются только signup, login и
-# два refresh-эндпоинта.
+# Every protected endpoint with a valid request (so 401 cannot be confused
+# with a 422 from body validation). Only signup, login and the two refresh
+# endpoints are public.
 PROTECTED = [
     ("GET", "/auth/me", None),
     ("POST", "/game", {"vs_computer": True}),

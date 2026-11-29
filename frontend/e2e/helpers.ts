@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 
 export const PASSWORD = "secret123";
 
-/** Каждый тест работает со своим пользователем: тесты не зависят друг от друга. */
+/** Each test uses its own user, so tests do not depend on each other. */
 export function uniqueLogin(prefix = "e2e"): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
@@ -13,15 +13,15 @@ export const status = (page: Page): Locator =>
   page.getByRole("heading", { level: 1 });
 
 export const crosses = (page: Page): Locator =>
-  page.getByRole("button", { name: /: крестик$/ });
+  page.getByRole("button", { name: /: cross$/ });
 
 export const noughts = (page: Page): Locator =>
-  page.getByRole("button", { name: /: нолик$/ });
+  page.getByRole("button", { name: /: nought$/ });
 
-/** Клетка по номерам строки и столбца, считая с единицы (как в aria-label). */
+/** Cell by row and column number, 1-based (as in the aria-label). */
 export const cell = (page: Page, row: number, col: number): Locator =>
   page.getByRole("button", {
-    name: new RegExp(`^Строка ${row}, столбец ${col}:`),
+    name: new RegExp(`^Row ${row}, column ${col}:`),
   });
 
 export async function fillCredentials(
@@ -29,8 +29,8 @@ export async function fillCredentials(
   login: string,
   password: string,
 ): Promise<void> {
-  await page.getByLabel("Логин").fill(login);
-  await page.getByLabel("Пароль").fill(password);
+  await page.getByLabel("Username").fill(login);
+  await page.getByLabel("Password").fill(password);
 }
 
 export async function register(
@@ -39,26 +39,26 @@ export async function register(
   password = PASSWORD,
 ): Promise<string> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Регистрация", exact: true }).click();
+  await page.getByRole("button", { name: "Sign up", exact: true }).click();
   await fillCredentials(page, login, password);
-  await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
   await expect(
-    page.getByRole("button", { name: "Играть с компьютером" }),
+    page.getByRole("button", { name: "Play against the computer" }),
   ).toBeVisible();
   return login;
 }
 
 export async function logout(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Выйти" }).click();
-  await expect(page.getByRole("button", { name: "Войти" })).toBeVisible();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 }
 
 export async function startGame(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Играть с компьютером" }).click();
-  await expect(status(page)).toHaveText("Ваш ход");
+  await page.getByRole("button", { name: "Play against the computer" }).click();
+  await expect(status(page)).toHaveText("Your turn");
 }
 
-/** Ход игрока и ответ компьютера (или конец партии). */
+/** The player's move and the computer's reply (or the end of the game). */
 export async function playMove(
   page: Page,
   row: number,
@@ -66,19 +66,19 @@ export async function playMove(
 ): Promise<void> {
   const before = await crosses(page).count();
   await cell(page, row, col).click();
-  // Свой ход рисуется сразу, не дожидаясь ответа сервера.
+  // The player's own move is drawn immediately, before the server replies.
   await expect(crosses(page)).toHaveCount(before + 1);
-  // «Компьютер отвечает…» сюда не подходит: ждём, пока ход вернётся к игроку
-  // или партия закончится.
+  // "Computer is thinking…" does not qualify: wait until the turn returns to
+  // the player or the game ends.
   await expect(status(page)).toHaveText(FINISHED_OR_MY_TURN);
 }
 
-export const FINISHED = /^(Ничья|Победил компьютер|Вы победили!)$/;
-const FINISHED_OR_MY_TURN = /^(Ваш ход|Ничья|Победил компьютер|Вы победили!)$/;
+export const FINISHED = /^(Draw|The computer won|You won!)$/;
+const FINISHED_OR_MY_TURN = /^(Your turn|Draw|The computer won|You won!)$/;
 
-/** Ходит в первую свободную клетку, пока партия не закончится. */
+/** Plays the first free cell until the game ends. */
 export async function playUntilFinished(page: Page): Promise<string> {
-  // У игрока максимум пять ходов (X ходит первым, клеток девять).
+  // The player has at most five moves (X moves first, nine cells).
   for (let move = 0; move < 5; move++) {
     const before = await crosses(page).count();
     await page.locator("button.cell:enabled").first().click();
@@ -88,5 +88,5 @@ export async function playUntilFinished(page: Page): Promise<string> {
     const text = await status(page).innerText();
     if (FINISHED.test(text)) return text;
   }
-  throw new Error("Партия не закончилась за пять ходов игрока");
+  throw new Error("The game did not finish within the player's five moves");
 }

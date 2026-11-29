@@ -6,11 +6,7 @@ load_env()
 
 
 def get_redis_url() -> str:
-    """
-    В Docker (compose.yaml) REDIS_URL приходит готовым: redis://redis:6379/0.
-    Локально (не в контейнере) собираем из REDIS_HOST/REDIS_PORT — по умолчанию
-    localhost:6379, куда compose пробрасывает порт сервиса redis.
-    """
+    """REDIS_URL if set (compose), else built from REDIS_HOST/REDIS_PORT (localhost:6379)."""
     url = os.getenv("REDIS_URL")
     if url:
         return url

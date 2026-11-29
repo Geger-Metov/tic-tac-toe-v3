@@ -17,7 +17,7 @@ from tic_tac_toe.web.route.deps import CurrentUserId, GameServiceDep, get_curren
 router = APIRouter(
     prefix="/game",
     tags=["game"],
-    dependencies=[Depends(get_current_user_id)],  # все эндпоинты игры — только для авторизованных
+    dependencies=[Depends(get_current_user_id)],  # every game endpoint requires authentication
 )
 
 
@@ -27,35 +27,31 @@ async def create_game(
     service: GameServiceDep,
     user_id: CurrentUserId,
 ) -> GameResponse:
-    """Создаёт новую игру с человеком (ждёт второго игрока) или с компьютером."""
+    """Create a game against another player (waits for them to join) or against the computer."""
     game = await service.create_game(creator_id=user_id, vs_computer=request_data.vs_computer)
     return GameWebMapper.domain_to_response(game)
 
 
-# Важно: этот маршрут должен быть объявлен РАНЬШЕ "/{game_id}" — иначе FastAPI
-# попытается распарсить "available" как UUID для {game_id} и вернёт 422,
-# так и не дойдя до этого обработчика.
+# Must be declared BEFORE "/{game_id}", otherwise "available" is parsed as a UUID and
+# the request fails with 422.
 @router.get("/available")
 async def list_available_games(
     service: GameServiceDep,
-    # UserAuthenticator: сам список не персонализирован, но эндпоинт всё равно
-    # закрыт — по ТЗ авторизация обязательна для всех эндпоинтов, кроме
-    # регистрации и логина.
+    # The list is not user-specific, but authentication is still required (router-level dependency).
 ) -> list[GameResponse]:
-    """Игры, ожидающие второго игрока-человека (создатель ждёт присоединения)."""
+    """Games waiting for a second human player to join."""
     games = await service.get_available_games()
     return [GameWebMapper.domain_to_response(g) for g in games]
 
 
-# Как и "/available", объявлен РАНЬШЕ "/{game_id}" — иначе "history" будет
-# принят за UUID и запрос получит 422.
+# Like "/available", must be declared before "/{game_id}".
 @router.get("/history")
 async def list_finished_games(
     service: GameServiceDep,
     user_id: CurrentUserId,
 ) -> list[GameResponse]:
-    """Завершённые игры (победа/ничья) текущего пользователя — определяется
-    по accessToken, а не по параметру запроса: чужую историю так не получить."""
+    """Finished games of the current user, taken from the access token (not a query
+    parameter), so nobody else's history can be requested."""
     games = await service.get_finished_games_by_user(user_id)
     return [GameWebMapper.domain_to_response(g) for g in games]
 
@@ -64,11 +60,17 @@ async def list_finished_games(
 async def get_game(
     game_id: UUID,
     service: GameServiceDep,
+    user_id: CurrentUserId,
 ) -> GameResponse:
     try:
-        game = await service.get_game_by_id(game_id)
+        game = await service.get_game_by_id(game_id, user_id)
     except GameNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    except NotParticipantError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a participant of this game",
+        )
     return GameWebMapper.domain_to_response(game)
 
 

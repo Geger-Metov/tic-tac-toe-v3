@@ -6,7 +6,7 @@ class BoardRequest(BaseModel):
         ...,
         min_length=3,
         max_length=3,
-        description="3x3 игровое поле: 0 - пусто, 1 - X, -1 - O",
+        description="3x3 board: 0 = empty, 1 = X, -1 = O",
     )
 
     @field_validator("grid")
@@ -26,7 +26,7 @@ class BoardRequest(BaseModel):
 class CreateGameRequest(BaseModel):
     vs_computer: bool = Field(
         default=False,
-        description="true — соперник компьютер (можно ходить сразу); false — ждём второго игрока",
+        description="true: play against the computer; false: wait for a second player",
     )
 
 
@@ -39,8 +39,7 @@ class SignUpRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=255)
 
 
-# Поля ниже намеренно в camelCase — так они названы в ТЗ (accessToken /
-# refreshToken), это часть внешнего контракта API, а не питоновский стиль.
+# camelCase (accessToken / refreshToken) is deliberate: it is part of the public API contract.
 class JwtRequest(BaseModel):
     login: str = Field(..., max_length=255)
     password: str = Field(..., max_length=255)

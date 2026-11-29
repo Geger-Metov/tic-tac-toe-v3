@@ -2,4 +2,4 @@ from sqlalchemy.orm import DeclarativeBase
 
 
 class Base(DeclarativeBase):
-    """Общий declarative base для всех SQLAlchemy-моделей проекта."""
+    """Declarative base shared by all SQLAlchemy models."""

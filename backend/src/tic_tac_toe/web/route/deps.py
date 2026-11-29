@@ -14,6 +14,11 @@ from tic_tac_toe.infrastructure.database.session import get_db_session
 _BEARER_PREFIX = "Bearer "
 
 
+# scope="function": the commit/rollback after the yield in get_db_session runs right after
+# the handler, BEFORE the response is sent. With the default scope="request" it would run
+# after the response: clients could get a 2xx before the commit (and a following GET see
+# stale state), and a commit failure could no longer become an error response.
+# Always obtain the session through this alias, not a bare Depends(get_db_session).
 DbSession = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 
 
@@ -30,10 +35,8 @@ async def get_current_user_id(
     authorization: str | None = Header(default=None),
 ) -> UUID:
     """
-    UserAuthenticator: Basic-авторизация убрана, вместо неё — Bearer.
-    Достаёт accessToken из "Authorization: Bearer {accessToken}", проверяет
-    через JwtProvider (внутри AuthService) и отдаёт UUID пользователя.
-    Любая проблема — 401, тело эндпоинта не выполняется.
+    Extract the access token from "Authorization: Bearer <token>", verify it and return
+    the user's UUID. Any problem raises 401 before the endpoint body runs.
     """
     if authorization is None or not authorization.startswith(_BEARER_PREFIX):
         raise _unauthorized("Missing or malformed Authorization header")

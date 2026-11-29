@@ -1,8 +1,8 @@
-// Типы повторяют ответы бэкенда (web/model/response_model.py).
+// Types mirror the backend responses (web/model/response_model.py).
 
 export type GameStatus = "WAITING_FOR_PLAYER" | "PLAYER_TURN" | "DRAW" | "WIN";
 
-/** Клетка: 0 — пусто, 1 — X, -1 — O. */
+/** Cell: 0 is empty, 1 is X, -1 is O. */
 export type Cell = -1 | 0 | 1;
 export type Grid = Cell[][];
 
@@ -14,7 +14,7 @@ export interface Game {
   vs_computer: boolean;
   state: {
     status: GameStatus;
-    /** Чей ход (PLAYER_TURN) или победитель (WIN). */
+    /** Whose turn it is (PLAYER_TURN) or the winner (WIN). */
     player_id?: string | null;
   };
   created_at: string;

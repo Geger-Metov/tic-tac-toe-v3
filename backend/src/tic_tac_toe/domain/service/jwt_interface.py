@@ -6,11 +6,8 @@ from tic_tac_toe.domain.model.user import User
 
 class IJwtProvider(ABC):
     """
-    Чистая обёртка над кодированием/декодированием JWT — аналог
-    flask_jwt_extended из ТЗ, но без привязки к Flask (используем PyJWT
-    напрямую). Не обращается к БД и не хранит состояние между вызовами —
-    вся работа с "использован ли этот refreshToken" находится в AuthService,
-    а не здесь (см. auth_service_impl.py).
+    Pure JWT encode/decode wrapper (PyJWT). It is stateless and touches no storage;
+    tracking whether a refresh token was already used is AuthService's job.
     """
 
     @abstractmethod
@@ -31,16 +28,13 @@ class IJwtProvider(ABC):
 
     @abstractmethod
     def get_user_id(self, token: str) -> UUID:
-        """Кидает InvalidTokenError, если токен нечитаемый (используется и
-        для access, и для refresh — тип токена уже должен быть проверен
-        отдельно через validate_*_token)."""
+        """Raise InvalidTokenError if the token is unreadable. Used for both token kinds;
+        the type must be checked separately with validate_*_token."""
 
     @abstractmethod
     def get_jti(self, token: str) -> str:
         """
-        Уникальный идентификатор конкретного токена (claim "jti"). Не входит
-        в список методов из ТЗ буквально, но необходим AuthService, чтобы
-        отследить в БД, использован ли уже этот конкретный refreshToken —
-        без этого "single-use" из общего описания задания нечем обеспечить
-        на сервере (JWT сам по себе безсостоятелен).
+        Unique id of this token (the "jti" claim). AuthService needs it to track whether
+        a specific refresh token was already used; without it single-use cannot be
+        enforced server-side, since a JWT is stateless.
         """

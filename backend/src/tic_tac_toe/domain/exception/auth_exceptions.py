@@ -1,18 +1,16 @@
 """
-domain-слой не должен знать про HTTP. AuthService/UserService лежат в datasource,
-но по смыслу это всё ещё бизнес-логика, а не веб-логика: она не обязана знать,
-что «неверный пароль» — это именно код 401, а «логин занят» — именно 409. Если
-завтра эти сервисы понадобится переиспользовать не через HTTP (например, в
-CLI-скрипте или grpc), им не придётся тащить с собой fastapi.HTTPException.
+Domain exceptions carry no HTTP knowledge: the services are business logic and should
+not know that a wrong password is a 401 or a taken login a 409, so they can be reused
+outside HTTP (CLI, gRPC). The web layer does the mapping.
 """
 
 
 class InvalidCredentialsError(Exception):
-    """Логин/пароль неверны или отсутствуют — веб-слой превращает это в 401."""
+    """Wrong or missing login/password; the web layer maps it to 401."""
 
 
 class UserAlreadyExistsError(Exception):
-    """Пользователь с таким логином уже зарегистрирован — веб-слой превращает это в 409."""
+    """A user with this login already exists; the web layer maps it to 409."""
 
     def __init__(self, login: str):
         super().__init__(f"User with login '{login}' already exists")
@@ -20,16 +18,13 @@ class UserAlreadyExistsError(Exception):
 
 
 class InvalidTokenError(Exception):
-    """accessToken/refreshToken битый, просрочен, не того типа, или (для
-    refreshToken) уже был использован ранее — веб-слой превращает это в 401.
-    Намеренно один класс на все эти случаи, а не отдельно "истёк"/"подделан"/
-    "уже использован": как и с логином/паролем, разная реакция на разные
-    причины невалидности токена превратила бы 401 в оракул для атакующего."""
+    """Token is malformed, expired, of the wrong type or (refresh) already used; the web
+    layer maps it to 401. One class for all cases on purpose: distinguishing the reasons
+    would turn the 401 into an oracle for attackers."""
 
 
 class TooManyLoginAttemptsError(Exception):
-    """Слишком много неудачных попыток входа — веб-слой превращает это в 429
-    с заголовком Retry-After."""
+    """Too many failed login attempts; the web layer maps it to 429 with Retry-After."""
 
     def __init__(self, retry_after_seconds: int):
         super().__init__(f"Too many login attempts, retry in {retry_after_seconds}s")

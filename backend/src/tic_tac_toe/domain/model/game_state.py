@@ -4,30 +4,28 @@ from uuid import UUID
 
 @dataclass(frozen=True)
 class WaitingForPlayer:
-    """Игра создана, второй игрок ещё не присоединился (только для игр не с компьютером)."""
+    """Game created, second player not yet joined (never used for games against the computer)."""
 
 
 @dataclass(frozen=True)
 class PlayerTurn:
-    """Сейчас ход игрока с этим UUID (может быть COMPUTER_ID — см. domain.model.game)."""
+    """It is this player's turn (may be COMPUTER_ID, see domain.model.game)."""
 
     player_id: UUID
 
 
 @dataclass(frozen=True)
 class Draw:
-    """Игра окончена вничью."""
+    """The game ended in a draw."""
 
 
 @dataclass(frozen=True)
 class Win:
-    """Игра окончена победой игрока с этим UUID (может быть COMPUTER_ID)."""
+    """The game was won by this player (may be COMPUTER_ID)."""
 
     player_id: UUID
 
 
-# Sum type: ровно одно из состояний ТЗ ("Waiting for players; Player's turn with
-# UUID; Draw; Victory for player with UUID"), каждое несёт только те данные,
-# которые ему реально нужны — вместо набора необязательных полей на самом Game
-# (что позволило бы собрать бессмысленные комбинации вроде "DRAW, но с player_id").
+# Sum type: each state carries only the data it needs, instead of optional fields on Game
+# that would allow meaningless combinations such as "DRAW with a player_id".
 GameState = WaitingForPlayer | PlayerTurn | Draw | Win

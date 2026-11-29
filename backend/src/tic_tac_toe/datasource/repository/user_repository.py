@@ -14,8 +14,8 @@ class UserRepo:
 
     async def save(self, user: DomainUser) -> None:
         await self._session.merge(to_data(user))
-        # flush сразу: нарушение уникальности логина должно всплыть здесь
-        # (IntegrityError ловит UserService), а не при коммите после ответа.
+        # Flush now so a duplicate-login IntegrityError surfaces here (UserService catches
+        # it) rather than at commit time.
         await self._session.flush()
 
     async def find_by_login(self, login: str) -> DomainUser | None:

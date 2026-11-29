@@ -32,18 +32,17 @@ class AuthService(IAuthService):
         return await self._user_service.register(login, password)
 
     async def authenticate(self, login: str, password: str) -> tuple[str, str]:
-        # Попытка засчитывается СРАЗУ и атомарно, до проверки пароля — иначе
-        # параллельные запросы обходят лимит (подробности в LoginRateLimiter).
-        # У заблокированного логина пароль не проверяется вообще (хеширование зря
-        # не считается). Считаются и несуществующие логины.
+        # Count the attempt atomically BEFORE checking the password, otherwise concurrent
+        # requests bypass the limit (see LoginRateLimiter). Blocked logins skip hashing
+        # entirely; unknown logins are counted too.
         await self._login_limiter.begin_attempt(login)
 
         user = await self._user_service.get_by_login(login)
-        # verify_password вызывается и при user=None (проверка против пустышки),
-        # чтобы по времени ответа нельзя было узнать, существует ли логин.
+        # Called even when user is None (dummy-hash check) so timing does not reveal
+        # whether the login exists.
         password_ok = await self._user_service.verify_password(user, password)
         if user is None or not password_ok:
-            # Попытка уже засчитана — отдельно "записывать неудачу" не нужно.
+            # The attempt is already counted; nothing more to record.
             raise InvalidCredentialsError()
 
         await self._login_limiter.reset(login)
@@ -60,14 +59,14 @@ class AuthService(IAuthService):
             raise InvalidTokenError("invalid access token")
         return self._jwt_provider.get_user_id(access_token)
 
-    # ---- внутреннее ----------------------------------------------------
+    # ---- internals ----------------------------------------------------
 
     async def _rotate(self, refresh_token: str) -> tuple[str, str]:
         """
-        Проверяет подпись/срок/тип, затем атомарно "захватывает" токен в Redis
-        (RefreshTokenStore.claim = GETDEL) и выдаёт новую пару. Все причины
-        отказа — битая подпись, истёк, не тот тип, неизвестный, уже
-        использованный, проигранная гонка — сводятся к одному InvalidTokenError.
+        Verify signature/expiry/type, atomically claim the token in Redis
+        (RefreshTokenStore.claim, a GETDEL) and issue a new pair. Every failure (bad
+        signature, expired, wrong type, unknown, already used, lost race) maps to the
+        same InvalidTokenError.
         """
         if not self._jwt_provider.validate_refresh_token(refresh_token):
             raise InvalidTokenError("invalid refresh token")

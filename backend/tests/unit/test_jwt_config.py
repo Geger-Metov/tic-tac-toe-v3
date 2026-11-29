@@ -25,7 +25,7 @@ def test_empty_secret_is_rejected(monkeypatch):
 
 
 def test_placeholder_from_env_example_is_rejected(monkeypatch):
-    # Значение из .env.example достаточно длинное, но заведомо известное.
+    # The .env.example value is long enough but publicly known.
     monkeypatch.setenv("JWT_SECRET_KEY", "change-me-run-openssl-rand-hex-32")
 
     with pytest.raises(RuntimeError, match="placeholder"):

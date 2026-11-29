@@ -9,129 +9,119 @@ import {
   uniqueLogin,
 } from "./helpers.ts";
 
-test.describe("регистрация и вход", () => {
-  test("новый пользователь попадает на экран игры", async ({ page }) => {
+test.describe("sign up and log in", () => {
+  test("a new user lands on the game screen", async ({ page }) => {
     const login = await register(page);
 
     await expect(page.getByText(login, { exact: true })).toBeVisible();
-    await expect(status(page)).toHaveText("Начните партию");
-    // Пока партии нет, доска пустая и недоступна для ходов.
+    await expect(status(page)).toHaveText("Start a game");
+    // With no game yet, the board is empty and not playable.
     await expect(cell(page, 2, 2)).toBeDisabled();
-    await expect(page.getByRole("button", { name: /: пусто$/ })).toHaveCount(9);
+    await expect(page.getByRole("button", { name: /: empty$/ })).toHaveCount(9);
   });
 
-  test("после выхода можно войти снова теми же данными", async ({ page }) => {
+  test("the same credentials work after logging out", async ({ page }) => {
     const login = await register(page);
     await logout(page);
 
     await fillCredentials(page, login, PASSWORD);
-    await page.getByRole("button", { name: "Войти" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
 
     await expect(
-      page.getByRole("button", { name: "Играть с компьютером" }),
+      page.getByRole("button", { name: "Play against the computer" }),
     ).toBeVisible();
     await expect(page.getByText(login, { exact: true })).toBeVisible();
   });
 
-  test("неверный пароль показывает ошибку и не пускает", async ({ page }) => {
+  test("a wrong password shows an error", async ({ page }) => {
     const login = await register(page);
     await logout(page);
 
     await fillCredentials(page, login, "wrong-password");
-    await page.getByRole("button", { name: "Войти" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
 
     await expect(page.getByRole("alert")).toHaveText(
-      "Неверный логин или пароль.",
+      "Wrong username or password.",
     );
-    await expect(page.getByRole("button", { name: "Войти" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   });
 
-  test("несуществующий логин отвечает так же, как неверный пароль", async ({
-    page,
-  }) => {
+  test("an unknown username gets the same error", async ({ page }) => {
     await page.goto("/");
 
     await fillCredentials(page, uniqueLogin("nobody"), PASSWORD);
-    await page.getByRole("button", { name: "Войти" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
 
     await expect(page.getByRole("alert")).toHaveText(
-      "Неверный логин или пароль.",
+      "Wrong username or password.",
     );
   });
 
-  test("повторная регистрация занятого логина отклоняется", async ({
-    page,
-  }) => {
+  test("signing up with a taken username is rejected", async ({ page }) => {
     const login = await register(page);
     await logout(page);
 
-    await page
-      .getByRole("button", { name: "Регистрация", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Sign up", exact: true }).click();
     await fillCredentials(page, login, PASSWORD);
-    await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
 
     await expect(page.getByRole("alert")).toHaveText(
-      "Этот логин уже занят. Выберите другой.",
+      "This username is already taken. Choose another.",
     );
   });
 
-  test("форма проверяет длину логина и пароля до отправки", async ({
-    page,
-  }) => {
+  test("the form validates length before sending", async ({ page }) => {
     await page.goto("/");
-    await page
-      .getByRole("button", { name: "Регистрация", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Sign up", exact: true }).click();
 
     await fillCredentials(page, "ab", PASSWORD);
-    await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("alert")).toHaveText(
-      "Логин — минимум 3 символа.",
+      "Username must be at least 3 characters.",
     );
 
     await fillCredentials(page, "abc", "12345");
-    await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+    await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("alert")).toHaveText(
-      "Пароль — минимум 6 символов.",
+      "Password must be at least 6 characters.",
     );
   });
 
-  test("при входе пустые поля не отправляются", async ({ page }) => {
+  test("empty fields are not submitted on login", async ({ page }) => {
     await page.goto("/");
 
-    await page.getByRole("button", { name: "Войти" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
 
-    await expect(page.getByRole("alert")).toHaveText("Введите логин и пароль.");
+    await expect(page.getByRole("alert")).toHaveText(
+      "Enter your username and password.",
+    );
   });
 
-  test("перебор пароля блокируется ответом 429", async ({ page }) => {
+  test("password guessing is blocked with a 429 response", async ({ page }) => {
     const login = await register(page);
     await logout(page);
 
-    // Лимит по умолчанию — пять попыток; берём с запасом.
+    // The default limit is five attempts; allow some margin.
     let blocked = false;
     for (let attempt = 0; attempt < 8 && !blocked; attempt++) {
       await fillCredentials(page, login, `wrong-${attempt}`);
       const [response] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith("/auth/login")),
-        page.getByRole("button", { name: "Войти" }).click(),
+        page.getByRole("button", { name: "Sign in" }).click(),
       ]);
-      await expect(page.getByRole("button", { name: "Войти" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
       blocked = response.status() === 429;
     }
 
     expect(blocked).toBe(true);
     await expect(page.getByRole("alert")).toContainText(
-      "Слишком много неудачных попыток входа.",
+      "Too many failed login attempts.",
     );
   });
 });
 
-test.describe("сессия", () => {
-  test("после перезагрузки пользователь остаётся в системе", async ({
-    page,
-  }) => {
+test.describe("session", () => {
+  test("the user stays logged in after a reload", async ({ page }) => {
     const login = await register(page);
 
     await page.reload();
@@ -139,21 +129,21 @@ test.describe("сессия", () => {
     await expect(page.getByText(login, { exact: true })).toBeVisible();
   });
 
-  test("просроченный accessToken продлевается незаметно", async ({ page }) => {
+  test("an expired accessToken is refreshed silently", async ({ page }) => {
     const login = await register(page);
 
     await page.evaluate(() => localStorage.setItem("ttt.access", "garbage"));
     await page.reload();
 
     await expect(page.getByText(login, { exact: true })).toBeVisible();
-    // Продление выдало новую пару токенов.
+    // The refresh issued a new token pair.
     const access = await page.evaluate(() =>
       localStorage.getItem("ttt.access"),
     );
     expect(access).not.toBe("garbage");
   });
 
-  test("негодные токены возвращают на форму входа", async ({ page }) => {
+  test("invalid tokens return the user to the login form", async ({ page }) => {
     await register(page);
 
     await page.evaluate(() => {
@@ -162,9 +152,9 @@ test.describe("сессия", () => {
     });
     await page.reload();
 
-    await expect(page.getByRole("button", { name: "Войти" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Играть с компьютером" }),
+      page.getByRole("button", { name: "Play against the computer" }),
     ).toHaveCount(0);
   });
 });

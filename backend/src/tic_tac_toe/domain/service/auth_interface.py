@@ -6,40 +6,35 @@ from tic_tac_toe.domain.model.user import User
 
 class IAuthService(ABC):
     """
-    Возвращает пары (accessToken, refreshToken) как обычный tuple[str, str],
-    а не web-модель JwtResponse — domain-слой не должен знать про Pydantic/
-    HTTP (та же логика, что и раньше: web/mapper оборачивает результат в
-    JwtResponse, а не наоборот).
+    Token pairs are returned as a plain (accessToken, refreshToken) tuple rather than the
+    web model JwtResponse: the domain layer must not know about Pydantic/HTTP.
     """
 
     @abstractmethod
     async def register(self, login: str, password: str) -> User:
-        """Кидает UserAlreadyExistsError при дубле логина."""
+        """Raise UserAlreadyExistsError if the login is taken."""
 
     @abstractmethod
     async def authenticate(self, login: str, password: str) -> tuple[str, str]:
-        """Кидает InvalidCredentialsError при неверном логине/пароле и
-        TooManyLoginAttemptsError, если для этого логина исчерпан лимит попыток."""
+        """Raise InvalidCredentialsError for a wrong login/password and
+        TooManyLoginAttemptsError if the login has used up its attempts."""
 
     @abstractmethod
     async def refresh_access_token(self, refresh_token: str) -> tuple[str, str]:
         """
-        Кидает InvalidTokenError, если refreshToken битый/просрочен/не того
-        типа/уже был использован. При успехе refreshToken считается
-        использованным (single-use — см. общее описание задания), поэтому
-        возвращается НОВАЯ пара токенов, а не только новый accessToken.
+        Raise InvalidTokenError if the refresh token is malformed, expired, of the wrong
+        type or already used. Refresh tokens are single-use, so on success the token is
+        consumed and a NEW pair is returned, not just a new access token.
         """
 
     @abstractmethod
     async def refresh_refresh_token(self, refresh_token: str) -> tuple[str, str]:
         """
-        См. refresh_access_token — по определению single-use refreshToken
-        из общего описания задания оба метода обязаны консьюмить входной
-        refreshToken и выдавать новую пару целиком, поэтому реализация
-        идентична; два отдельных метода — по букве ТЗ (2 отдельных пункта
-        и 2 отдельных эндпоинта), не потому что поведение должно различаться.
+        Same behavior as refresh_access_token: refresh tokens are single-use, so both
+        methods consume the input token and return a full new pair. They are separate
+        only because the API exposes two endpoints, not because behavior differs.
         """
 
     @abstractmethod
     async def get_user_id_from_access_token(self, access_token: str) -> UUID:
-        """Кидает InvalidTokenError, если accessToken битый/просрочен/не того типа."""
+        """Raise InvalidTokenError if the access token is malformed, expired or wrongly typed."""

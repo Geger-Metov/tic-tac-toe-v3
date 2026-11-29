@@ -32,7 +32,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # Его читают и alembic (migrations/env.py), и тесты (get_database_url в tests/conftest.py)
+      # Read by both alembic (migrations/env.py) and the tests (tests/conftest.py)
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/app_test
     defaults:
       run:
@@ -71,14 +71,14 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
-      # Версия pnpm берётся из поля packageManager в package.json
-      # Кэш хранилища pnpm включается самим действием (cache: true)
+      # The pnpm version comes from "packageManager" in package.json;
+      # the action itself caches the pnpm store (cache: true)
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
           cache: true
           cache_dependency_path: frontend/pnpm-lock.yaml
-      # Это действие не ставит Node.js
+      # pnpm/action-setup does not install Node.js
       - uses: actions/setup-node@v7
         with:
           node-version: 26
@@ -92,9 +92,9 @@ jobs:
         run: pnpm build
 
   docker:
-    # Сборка образов и сквозная проверка всего стека: ловит ошибки Dockerfile,
-    # .dockerignore, entrypoint (миграции), nginx-прокси и настоящей сессии БД,
-    # которых не видят ни юнит-, ни интеграционные тесты.
+    # Builds the images and exercises the whole stack: catches Dockerfile,
+    # .dockerignore, entrypoint (migrations), nginx proxy and real DB session
+    # problems that unit/integration tests cannot see.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     needs: [backend, frontend]
@@ -103,7 +103,7 @@ jobs:
       - name: Prepare .env
         run: |
           cp .env.example .env
-          # Плейсхолдер из .env.example приложение отвергает намеренно
+          # The app deliberately rejects the placeholder from .env.example
           sed -i "s/^JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$(openssl rand -hex 32)/" .env
       - name: Build images
         run: docker compose build
@@ -113,7 +113,7 @@ jobs:
         run: |
           BASE=http://localhost:8080/api
           LOGIN="ci-$(date +%s)"
-          # У app нет healthcheck: контейнер "запущен" ещё до конца миграций — ждём API.
+          # `app` has no healthcheck: the container is "up" before migrations finish, so wait for the API.
           for i in $(seq 1 30); do
             curl -fsS "$BASE/openapi.json" >/dev/null && break
             [ "$i" = 30 ] && { echo "API did not become ready"; exit 1; }
@@ -124,8 +124,8 @@ jobs:
           TOKEN=$(curl -fsS -X POST "$BASE/auth/login" -H 'Content-Type: application/json' \
             -d "{\"login\": \"$LOGIN\", \"password\": \"secret123\"}" | jq -r .accessToken)
           curl -fsS "$BASE/auth/me" -H "Authorization: Bearer $TOKEN" | jq -e ".login == \"$LOGIN\""
-      # Браузерные e2e-тесты против поднятого стека (адрес по умолчанию —
-      # http://localhost:8080, см. frontend/playwright.config.ts).
+      # Browser e2e tests against the running stack (default base URL
+      # http://localhost:8080, see frontend/playwright.config.ts).
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
@@ -156,5 +156,3 @@ jobs:
       - name: Stop stack
         if: always()
         run: docker compose down -v
-
-# TODO нужна ли schema.d.ts и проверка актуальности типов через pnpm gen api в ci и запушенным файлом

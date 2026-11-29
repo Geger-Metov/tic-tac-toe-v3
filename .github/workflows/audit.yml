@@ -1,11 +1,11 @@
-# Проверка зависимостей на известные уязвимости. Вынесена из основного CI: список уязвимостей
-# меняется сам по себе, и обычный push не должен краснеть из-за чужой новой уязвимости.
-# Запускается раз в неделю, вручную и при изменении lock-файлов.
+# Dependency vulnerability audit. Kept out of the main CI: the advisory list changes on its own,
+# and a regular push should not go red because of someone else's new CVE.
+# Runs weekly, manually, and when lock files change.
 name: Dependency audit
 
 on:
   schedule:
-    - cron: "0 3 * * 1" # понедельник, 03:00 UTC
+    - cron: "0 3 * * 1" # Monday 03:00 UTC
   workflow_dispatch:
   pull_request:
     paths:
@@ -27,9 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-      # --no-dev: проверяем только то, что попадает на сервер (без pytest, ruff, mypy)
-      # --locked: упасть, если uv.lock не соответствует pyproject.toml
-      # uv audit пока в preview: предупреждение «experimental» в логе ожидаемо
+      # --no-dev: audit only what ships to the server (no pytest, ruff, mypy)
+      # --locked: fail if uv.lock does not match pyproject.toml
+      # uv audit is still in preview: an "experimental" warning in the log is expected
       - name: Audit (uv)
         run: uv audit --locked --no-dev
 
@@ -47,6 +47,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      # Версии берутся из pnpm-lock.yaml, устанавливать зависимости не нужно
+      # Versions are read from pnpm-lock.yaml; no install needed
       - name: Audit (pnpm)
         run: pnpm audit --audit-level=high --prod

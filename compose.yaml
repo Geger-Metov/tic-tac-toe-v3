@@ -1,15 +1,15 @@
 services:
-  # Сервис с базой данных
   db:
-    image: postgres:18-alpine # Используем готовый официальный образ
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "${POSTGRES_PORT}:5432" # Пробрасываем порт на хост-машину (для отладки)
+      # Bound to localhost only: for debugging, not exposed to the network.
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql # Сохраняем данные в томе
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -17,13 +17,13 @@ services:
       retries: 10
       start_period: 5s
 
-  # Redis: refresh-токены и счётчики неудачных попыток входа
+  # Redis: single-use refresh tokens and failed-login counters.
   redis:
     image: redis:8-alpine
-    # AOF: сохранять записи на диск, чтобы refresh-токены переживали перезапуск
+    # AOF persistence so refresh tokens survive a restart.
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_PORT:-6379}:6379" # Пробрасываем порт на хост-машину (для отладки и тестов)
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -32,10 +32,9 @@ services:
       timeout: 3s
       retries: 10
 
-  # Сервис с FastAPI-приложением
   app:
     build:
-      context: ./backend # Dockerfile бэкенда лежит в backend/
+      context: ./backend
       dockerfile: Dockerfile
     ports:
       - "${APP_PORT}:8000"
@@ -57,26 +56,20 @@ services:
         - action: sync+restart
           path: ./backend/src/tic_tac_toe
           target: /app/tic_tac_toe
-
         - action: sync+restart
           path: ./backend/migrations
           target: /app/migrations
-
         - action: rebuild
           path: ./backend/pyproject.toml
-
         - action: rebuild
           path: ./backend/uv.lock
-
         - action: rebuild
           path: ./backend/alembic.ini
-
         - action: rebuild
           path: ./backend/docker-entrypoint.sh
 
-
-  # Фронтенд: nginx раздаёт собранный React-клиент и проксирует /api на app
-  # (так браузер видит один origin, и CORS не нужен). Открывать: http://localhost:${FRONTEND_PORT}
+  # Frontend: nginx serves the built React client and proxies /api to `app`,
+  # so the browser sees a single origin and CORS is not needed.
   frontend:
     build:
       context: ./frontend
@@ -85,18 +78,16 @@ services:
     depends_on:
       - app
 
-  # RabbitMQ: брокер сообщений для Celery.
-  # Версия закреплена на 4.2 намеренно: RabbitMQ 4.3 по умолчанию запрещает
-  # "временные неэксклюзивные очереди" (transient_nonexcl_queues), а служебные
-  # очереди Celery (удалённое управление, события) именно такие.
+  # RabbitMQ: Celery broker. Pinned to 4.2 on purpose: 4.3 forbids transient
+  # non-exclusive queues by default, which Celery's control/event queues are.
   rabbitmq:
     image: rabbitmq:4.2-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ttt}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ttt}
     ports:
-      - "${RABBITMQ_PORT:-5672}:5672"                    # AMQP
-      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"       # веб-интерфейс управления
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672" # AMQP
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672" # management UI
     volumes:
       - rabbitmqdata:/var/lib/rabbitmq
     healthcheck:
@@ -106,8 +97,8 @@ services:
       retries: 10
       start_period: 20s
 
-  # Воркер Celery: тот же образ, что и у app, но вместо ENTRYPOINT с
-  # миграциями и uvicorn запускается celery worker.
+  # Celery worker: same image as `app`, but runs celery instead of the
+  # migrations + uvicorn entrypoint.
   worker:
     build:
       context: ./backend
@@ -128,9 +119,8 @@ services:
           path: ./backend/src/tic_tac_toe
           target: /app/tic_tac_toe
 
-  # Планировщик Celery (beat): раз в CLEANUP_INTERVAL_MINUTES кладёт задачу
-  # очистки в очередь. Отдельным сервисом и ровно в одном экземпляре: два beat
-  # ставили бы каждую задачу дважды.
+  # Celery beat: enqueues the cleanup task every CLEANUP_INTERVAL_MINUTES.
+  # Must run as exactly one instance, otherwise each task is scheduled twice.
   beat:
     build:
       context: ./backend
@@ -148,7 +138,6 @@ services:
           path: ./backend/src/tic_tac_toe
           target: /app/tic_tac_toe
 
-# Определяем именованный том для хранения данных PostgreSQL
 volumes:
   pgdata:
   redisdata:

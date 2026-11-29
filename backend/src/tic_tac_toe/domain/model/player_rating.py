@@ -5,10 +5,10 @@ from uuid import UUID
 @dataclass(frozen=True)
 class PlayerRating:
     """
-    Строка лидерборда: игрок и его итоги по завершённым играм.
+    Leaderboard row: a player's totals over finished games.
 
-    Храним счётчики, а не готовый коэффициент: из них видно, откуда число
-    взялось, а win_ratio считается в одном месте (ниже).
+    Stores counts rather than a ready ratio so the number is traceable; win_ratio is
+    computed in one place (below).
     """
 
     user_id: UUID
@@ -24,18 +24,15 @@ class PlayerRating:
     @property
     def win_ratio(self) -> float:
         """
-        Доля побед среди завершённых игр: wins / (wins + losses + draws).
+        Share of wins among finished games: wins / (wins + losses + draws).
 
-        ТЗ формулирует как "отношение побед к поражениям и ничьим", то есть
-        буквально wins / (losses + draws) — но оно не определено у игрока
-        без единого поражения/ничьей (деление на ноль, а в JSON бесконечности
-        нет). Доля p = r / (1 + r) строго возрастает по r, поэтому ранжирует
-        игроков в точности так же, как буквальное отношение r, но всегда
-        конечна и лежит в [0, 1].
+        The requirement is a ratio of wins to losses and draws, i.e. r = wins / (losses +
+        draws), but that is undefined (division by zero, no infinity in JSON) for a player
+        with no losses or draws. p = r / (1 + r) is strictly increasing in r, so it ranks
+        players exactly like r while always being finite and in [0, 1].
 
-        ВАЖНО: ту же формулу повторяет ORDER BY в GameRepo.find_top_players —
-        сортировку должна делать БД (иначе не выбрать top N одним запросом),
-        так что при изменении формулы править нужно оба места.
+        NOTE: the ORDER BY in GameRepo.find_top_players repeats this formula (the DB must
+        sort to pick the top N in one query), so change both together.
         """
         if self.games == 0:
             return 0.0

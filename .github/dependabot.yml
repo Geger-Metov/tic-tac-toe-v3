@@ -1,5 +1,5 @@
-# Dependabot раз в неделю проверяет зависимости и сам открывает pull request с обновлением.
-# CI на этом pull request проверит, что после обновления всё работает.
+# Dependabot checks dependencies weekly and opens update pull requests;
+# CI on each PR verifies that everything still works.
 version: 2
 updates:
   - package-ecosystem: uv
@@ -28,7 +28,7 @@ updates:
     schedule:
       interval: weekly
 
-  # Образы postgres и caddy из compose-файлов
+  # Images referenced in compose.yaml (postgres, redis, rabbitmq)
   - package-ecosystem: docker-compose
     directory: /
     schedule:

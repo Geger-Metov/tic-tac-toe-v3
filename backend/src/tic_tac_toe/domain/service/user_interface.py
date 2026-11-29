@@ -7,7 +7,7 @@ from tic_tac_toe.domain.model.user import User
 class IUserService(ABC):
     @abstractmethod
     async def register(self, login: str, password: str) -> User:
-        """Создаёт пользователя. Кидает UserAlreadyExistsError, если login занят."""
+        """Create a user. Raise UserAlreadyExistsError if the login is taken."""
 
     @abstractmethod
     async def get_by_login(self, login: str) -> User | None:
@@ -19,7 +19,6 @@ class IUserService(ABC):
 
     @abstractmethod
     async def verify_password(self, user: User | None, password: str) -> bool:
-        """Проверка хэша (БД не трогает, но считается в отдельном потоке).
-        user=None — логина нет: проверка всё равно выполняется (против
-        хеша-пустышки) и возвращает False, чтобы не выдавать существование логина
-        по времени ответа."""
+        """Verify the password hash (no DB access; computed in a worker thread).
+        user=None means the login does not exist: the check still runs (against a dummy
+        hash) and returns False, so timing does not reveal whether the login exists."""

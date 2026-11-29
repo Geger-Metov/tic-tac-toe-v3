@@ -6,20 +6,16 @@ from redis.asyncio import Redis
 
 class RefreshTokenStore:
     """
-    Реестр выпущенных и ещё не использованных refreshToken'ов в Redis
-    (раньше — таблица refresh_tokens в Postgres).
+    Redis registry of issued, not-yet-used refresh tokens.
 
-    Модель данных: ключ "refresh_token:<jti>" → UUID пользователя, с TTL,
-    равным сроку жизни токена. Из этого выходит всё нужное:
-      * одноразовость — claim() это GETDEL: "прочитать и удалить" одной
-        атомарной командой, так что два параллельных запроса с одним токеном
-        не могут оба его получить;
-      * очистка — просроченные ключи Redis удаляет сам, ничего не копится;
-      * "неизвестный", "уже использованный" и "просроченный" токен выглядят
-        одинаково — ключа нет.
-    Если Redis потеряет данные (рестарт без персистентности), все выданные
-    refreshToken'ы станут недействительными, и пользователям придётся войти
-    заново — для учебного проекта допустимо, в compose включён AOF.
+    Each token is stored as "refresh_token:<jti>" -> user UUID with a TTL equal to the
+    token lifetime, which gives:
+      * single use: claim() is GETDEL, an atomic read-and-delete, so two concurrent
+        requests with the same token cannot both succeed;
+      * cleanup: Redis expires old keys itself;
+      * unknown, already used and expired tokens all look the same (no key).
+    If Redis loses its data, all issued refresh tokens become invalid and users must log
+    in again; acceptable here, and compose enables AOF persistence.
     """
 
     _PREFIX = "refresh_token:"
@@ -28,12 +24,11 @@ class RefreshTokenStore:
         self._redis = redis
 
     async def register(self, jti: UUID, user_id: UUID, ttl: timedelta) -> None:
-        # max(..., 1): SET ... EX 0 Redis отвергает; токен со сроком < 1 с не бывает смысла хранить.
+        # max(..., 1): Redis rejects SET ... EX 0.
         await self._redis.set(self._key(jti), str(user_id), ex=max(int(ttl.total_seconds()), 1))
 
     async def claim(self, jti: UUID) -> UUID | None:
-        """UUID владельца, если токен был выпущен, не использован и не просрочен
-        (и после этого токен считается использованным); иначе None."""
+        """Return the owner's UUID and mark the token used; None if unknown, used or expired."""
         value = await self._redis.getdel(self._key(jti))
         if value is None:
             return None

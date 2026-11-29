@@ -6,7 +6,7 @@ const REFRESH_KEY = "ttt.refresh";
 
 export class ApiError extends Error {
   readonly status: number;
-  /** Секунд до следующей попытки (из заголовка Retry-After при 429). */
+  /** Seconds until the next attempt (Retry-After header on 429). */
   readonly retryAfter?: number;
 
   constructor(status: number, message: string, retryAfter?: number) {
@@ -16,9 +16,9 @@ export class ApiError extends Error {
   }
 }
 
-// ---- хранилище токенов ------------------------------------------------------
-// localStorage может быть недоступен (приватный режим, запрет сайта) — тогда
-// просто работаем без сохранения между перезагрузками.
+// ---- token storage ----------------------------------------------------------
+// localStorage may be unavailable (private mode, blocked site data); then we
+// simply work without persistence across reloads.
 
 function read(key: string): string | null {
   try {
@@ -33,7 +33,7 @@ function write(key: string, value: string | null): void {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
   } catch {
-    /* хранилище недоступно */
+    /* storage unavailable */
   }
 }
 
@@ -53,37 +53,41 @@ export const tokenStore = {
 };
 
 let authLostHandler: (() => void) | null = null;
-/** Вызывается, когда сессию не удалось продлить: пора показать форму входа. */
+/** Called when the session could not be refreshed: show the login form. */
 export function setAuthLostHandler(handler: (() => void) | null): void {
   authLostHandler = handler;
 }
 
-// ---- обновление токенов -----------------------------------------------------
-// Refresh-токен одноразовый: бэкенд сразу выдаёт новую пару, а старый
-// отзывает. Поэтому два параллельных обновления (несколько запросов с
-// протухшим access или две вкладки) нельзя пускать одновременно — второе
-// получило бы 401 и разлогинило пользователя.
-//  - внутри вкладки все ждут один общий запрос (inflight);
-//  - между вкладками обновления выстраиваются в очередь через Web Locks, а
-//    опоздавший видит уже новый access-токен и не обновляет повторно.
+// ---- token refresh ----------------------------------------------------------
+// The refresh token is single-use: the backend issues a new pair and revokes
+// the old one, so concurrent refreshes would make the second one fail with 401
+// and log the user out.
+//  - within a tab, all callers share one request (inflight);
+//  - across tabs, refreshes are queued via Web Locks, and a latecomer sees the
+//    new access token and skips refreshing.
 
 let inflight: Promise<boolean> | null = null;
 
 async function doRefresh(staleAccess: string | null): Promise<boolean> {
   const current = tokenStore.access();
-  if (current !== null && current !== staleAccess) return true; // уже обновили
+  // Already refreshed by someone else.
+  if (current !== null && current !== staleAccess) return true;
 
   const refreshToken = tokenStore.refresh();
   if (refreshToken === null) return false;
 
-  // Сетевая ошибка здесь намеренно не перехватывается: она уходит наверх как
-  // «нет связи», а сессия не сбрасывается — сервер ведь ничего не отклонял.
+  // A network error is deliberately not caught here: it propagates as "cannot
+  // reach the server" and the session is kept (the server rejected nothing).
   const res = await fetch(`${BASE}/auth/token/refresh`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refreshToken }),
   });
-  if (!res.ok) return false;
+  // Only a definitive rejection means the session is lost; 5xx, 429 etc. are
+  // transient and must not log the user out.
+  if (res.status === 400 || res.status === 401 || res.status === 403)
+    return false;
+  if (!res.ok) throw await toApiError(res);
   tokenStore.save((await res.json()) as Tokens);
   return true;
 }
@@ -102,15 +106,15 @@ function refreshTokens(staleAccess: string | null): Promise<boolean> {
   return inflight;
 }
 
-// ---- запросы ----------------------------------------------------------------
+// ---- requests ---------------------------------------------------------------
 
 async function toApiError(res: Response): Promise<ApiError> {
-  let message = `Ошибка ${res.status}`;
+  let message = `Error ${res.status}`;
   try {
     const body = (await res.json()) as { detail?: unknown };
     if (typeof body.detail === "string") message = body.detail;
   } catch {
-    /* тело не JSON — оставляем общее сообщение */
+    /* body is not JSON: keep the generic message */
   }
   const retry = Number(res.headers.get("Retry-After"));
   return new ApiError(
@@ -123,7 +127,7 @@ async function toApiError(res: Response): Promise<ApiError> {
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
-  /** false — запрос без токена (вход, регистрация). */
+  /** false: send the request without a token (login, signup). */
   auth?: boolean;
 }
 
@@ -154,10 +158,11 @@ async function request<T>(
         authLostHandler?.();
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
     throw new ApiError(
       0,
-      "Нет связи с сервером. Проверьте подключение и попробуйте ещё раз.",
+      "Cannot reach the server. Check your connection and try again.",
     );
   }
 
@@ -165,7 +170,7 @@ async function request<T>(
   return (await res.json()) as T;
 }
 
-// ---- методы API -------------------------------------------------------------
+// ---- API methods ------------------------------------------------------------
 
 export const api = {
   async signup(login: string, password: string): Promise<void> {
@@ -192,8 +197,8 @@ export const api = {
 
   getGame: (id: string) => request<Game>(`/game/${id}`),
 
-  /** Бэкенд принимает доску целиком и сам находит единственное изменение.
-   *  В ответе уже есть ответный ход компьютера. */
+  /** The backend takes the whole board and finds the single changed cell.
+   *  The response already contains the computer's reply move. */
   makeMove: (id: string, grid: Grid) =>
     request<Game>(`/game/${id}`, {
       method: "PATCH",

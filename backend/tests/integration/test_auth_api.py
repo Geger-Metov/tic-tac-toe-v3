@@ -138,7 +138,7 @@ async def test_refresh_refresh_token_rotates_and_is_single_use(client):
     assert chained.status_code == 200
 
 
-# ---- защита логина от перебора и refresh в Redis ---------------------------------
+# ---- brute-force protection and Redis-backed refresh ---------------------------------
 
 
 async def test_login_is_locked_after_repeated_failures(client):
@@ -195,7 +195,7 @@ async def test_login_rejects_oversized_fields(client):
 async def test_refresh_token_expires_in_redis(client, fake_redis):
     _, tokens = await _signup_and_login(client, "expiring_user")
 
-    fake_redis.advance(31 * 24 * 3600)  # дольше срока жизни refresh-токена
+    fake_redis.advance(31 * 24 * 3600)  # longer than the refresh token lifetime
     response = await client.post(
         "/auth/token/access", json={"refreshToken": tokens["refreshToken"]}
     )

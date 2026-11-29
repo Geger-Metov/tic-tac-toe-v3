@@ -9,14 +9,11 @@ load_env()
 
 def get_broker_url() -> str:
     """
-    Адрес брокера сообщений (RabbitMQ). В Docker CELERY_BROKER_URL приходит
-    готовым из compose; локально собираем из RABBITMQ_* (по умолчанию
-    localhost:5672, куда compose пробрасывает порт). Логин и пароль
-    экранируем: спецсимволы в них иначе сломали бы URL.
+    RabbitMQ broker URL: CELERY_BROKER_URL if set (compose), else built from RABBITMQ_*.
+    Credentials are percent-encoded so special characters do not break the URL.
 
-    Дефолтные ttt/ttt совпадают с compose.yaml, а не с guest/guest: у
-    стандартного пользователя guest RabbitMQ разрешает вход только с
-    localhost, из соседнего контейнера он не подключится.
+    Defaults are ttt/ttt (matching compose.yaml) rather than guest/guest, because
+    RabbitMQ only lets guest connect from localhost, not from another container.
     """
     url = os.getenv("CELERY_BROKER_URL")
     if url:
@@ -30,10 +27,10 @@ def get_broker_url() -> str:
 
 
 def get_abandoned_game_max_age() -> timedelta:
-    """Игра, в которую за это время никто не присоединился, считается брошенной."""
+    """A waiting game that nobody joins within this time is considered abandoned."""
     return timedelta(hours=float(os.getenv("ABANDONED_GAME_MAX_AGE_HOURS", "24")))
 
 
 def get_cleanup_interval_seconds() -> float:
-    """Как часто beat запускает очистку."""
+    """How often beat runs the cleanup."""
     return float(os.getenv("CLEANUP_INTERVAL_MINUTES", "60")) * 60

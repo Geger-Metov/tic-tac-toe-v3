@@ -4,11 +4,9 @@ from tic_tac_toe.web.mapper.domain_web_mapper import GameWebMapper
 from tic_tac_toe.web.model.response_model import LeaderboardEntryResponse
 from tic_tac_toe.web.route.deps import GameServiceDep, get_current_user_id
 
-# Авторизация навешана на весь роутер (UserAuthenticator), а не на отдельные
-# функции: рейтинг для всех одинаков, UUID запрашивающего эндпоинту не нужен,
-# и если держать защиту только в виде неиспользуемого параметра функции, её
-# легко потерять при правке — а так любой новый маршрут в этом роутере
-# защищён автоматически.
+# Authentication is applied to the whole router: the endpoint does not need the caller's
+# id, and an unused function parameter would be easy to lose in an edit, whereas this
+# protects every route added later.
 router = APIRouter(
     prefix="/leaderboard",
     tags=["leaderboard"],
@@ -19,9 +17,9 @@ router = APIRouter(
 @router.get("")
 async def get_leaderboard(
     service: GameServiceDep,
-    # Верхняя граница защищает от запроса "дай мне всех" одним вызовом.
-    n: int = Query(default=10, ge=1, le=100, description="Сколько лучших игроков вернуть"),
+    # The upper bound prevents a "give me everyone" request.
+    n: int = Query(default=10, ge=1, le=100, description="How many top players to return"),
 ) -> list[LeaderboardEntryResponse]:
-    """Топ-N игроков по доле побед среди завершённых игр (лучшие первыми)."""
+    """Top N players by win ratio among finished games, best first."""
     ratings = await service.get_top_players(n)
     return [GameWebMapper.rating_to_response(r) for r in ratings]

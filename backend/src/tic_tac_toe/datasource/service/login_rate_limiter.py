@@ -5,33 +5,25 @@ from tic_tac_toe.domain.exception.auth_exceptions import TooManyLoginAttemptsErr
 
 class LoginRateLimiter:
     """
-    Защита /auth/login от перебора пароля: для одного логина допускается не
-    более max_attempts попыток входа за окно window_seconds без успешного
-    входа. Дальше вход под этим логином блокируется до конца окна — даже с
-    верным паролем.
+    Brute-force protection for /auth/login: at most max_attempts login attempts per
+    login within a fixed window of window_seconds; after that the login is blocked until
+    the window ends, even with the correct password. A successful login resets the counter.
 
-    Счётчик — ключ "login_failures:<login>" в Redis, TTL = окно (отсчитывается
-    от первой попытки — фиксированное окно). Успешный вход счётчик сбрасывает.
+    State is the Redis key "login_failures:<login>", whose TTL (set on the first attempt)
+    is the window.
 
-    ПОЧЕМУ ПОПЫТКА СЧИТАЕТСЯ ДО ПРОВЕРКИ ПАРОЛЯ. Схема "прочитать счётчик →
-    проверить пароль → увеличить счётчик при неудаче" дырявая: при ста
-    одновременных запросах все сто читают счётчик, равный 0, все проходят
-    проверку лимита, и все сто получают проверку пароля — лимит не работает
-    против параллельного перебора. Поэтому begin_attempt() сначала атомарно
-    делает INCR (Redis выполняет команды по одной, так что каждому запросу
-    достаётся свой номер попытки) и только по этому номеру решает, пускать ли
-    дальше: к проверке пароля доходят максимум max_attempts запросов за окно,
-    сколько бы их ни пришло одновременно.
+    Why the attempt is counted BEFORE the password check: with "read counter -> check
+    password -> increment on failure", 100 concurrent requests would all read 0, all pass
+    the limit check and all get a password check, defeating the limit. begin_attempt()
+    instead does an atomic INCR first and decides from the returned number, so at most
+    max_attempts requests per window reach the password check however many arrive at once.
 
-    Осознанные свойства:
-      * Попытки блокированных запросов тоже растут в счётчике, но окно они не
-        продлевают: TTL ставится один раз, на первой попытке.
-      * Считаются и попытки для несуществующих логинов — иначе по тому, что
-        блокировка наступает (или нет), можно было бы узнавать, существует ли
-        такой пользователь.
-      * Ограничение по логину, не по IP: за обратным прокси IP клиента
-        ненадёжен. Цена — злоумышленник может нарочно "забить" счётчик чужого
-        логина и на время окна заблокировать владельцу вход.
+    Deliberate properties:
+      * Blocked attempts still increment the counter but do not extend the window.
+      * Unknown logins are counted too; otherwise blocking (or not) would reveal
+        whether a user exists.
+      * Limits are per login, not per IP, because client IPs are unreliable behind a
+        reverse proxy. Trade-off: an attacker can lock a victim's login for one window.
     """
 
     _PREFIX = "login_failures:"
@@ -43,15 +35,15 @@ class LoginRateLimiter:
 
     async def begin_attempt(self, login: str) -> None:
         """
-        Засчитывает попытку входа и кидает TooManyLoginAttemptsError, если это
-        уже попытка сверх лимита. Вызывать ДО проверки пароля, один раз на попытку.
+        Count a login attempt and raise TooManyLoginAttemptsError if it exceeds the limit.
+        Call BEFORE the password check, once per attempt.
         """
         key = self._key(login)
         attempts = await self._redis.incr(key)
 
-        # TTL ставим, если его нет (ttl < 0). INCR и EXPIRE — две команды, и
-        # если процесс умрёт между ними, ключ останется без срока жизни и
-        # блокировка стала бы вечной. Проверка TTL на каждой попытке это лечит.
+        # Set the TTL whenever it is missing (ttl < 0). INCR and EXPIRE are separate commands;
+        # if the process died between them the key would never expire and the block
+        # would be permanent. Checking on every attempt self-heals that.
         ttl = await self._redis.ttl(key)
         if ttl < 0:
             await self._redis.expire(key, self._window_seconds)
@@ -61,7 +53,7 @@ class LoginRateLimiter:
             raise TooManyLoginAttemptsError(retry_after_seconds=max(ttl, 1))
 
     async def reset(self, login: str) -> None:
-        """Сбрасывает счётчик (после успешного входа)."""
+        """Clear the counter (after a successful login)."""
         await self._redis.delete(self._key(login))
 
     def _key(self, login: str) -> str:

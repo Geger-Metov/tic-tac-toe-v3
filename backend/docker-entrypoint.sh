@@ -1,9 +1,8 @@
 #!/bin/sh
 set -e
 
-# compose.yaml уже держит старт этого контейнера до готовности БД
-# (depends_on: db: condition: service_healthy), так что отдельный
-# wait-for-postgres тут не нужен — достаточно прогнать миграции.
+# compose.yaml delays this container until the DB is healthy
+# (depends_on: db: condition: service_healthy), so no wait-for-postgres is needed.
 echo "Applying database migrations..."
 alembic upgrade head
 

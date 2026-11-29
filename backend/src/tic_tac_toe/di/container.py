@@ -27,15 +27,14 @@ from tic_tac_toe.infrastructure.security.login_limit_config import (
 
 class Container:
     """
-    DI-контейнер.
+    DI container.
 
-    repo/service, зависящие от Session БД, создаются заново на каждый запрос.
-    Не зависящие от запроса объекты живут в контейнере один раз: JwtProvider
-    (секрет и сроки из конфига) и клиент Redis (он же пул соединений —
-    пересоздавать его на каждый запрос было бы расточительно).
+    Repos and services that depend on the DB session are created per request. Request-
+    independent objects live here once: JwtProvider (secret and lifetimes from config)
+    and the Redis client (a connection pool, wasteful to recreate per request).
 
-    redis_client можно подменить снаружи (тесты передают in-memory фейк);
-    если не передан — создаётся настоящий по REDIS_URL.
+    redis_client can be injected (tests pass an in-memory fake); otherwise a real client
+    is created from REDIS_URL.
     """
 
     def __init__(self, redis_client: Redis | None = None) -> None:
@@ -48,7 +47,7 @@ class Container:
         )
 
     async def close(self) -> None:
-        """Освобождает соединения Redis при остановке приложения."""
+        """Release Redis connections on app shutdown."""
         await self._redis.aclose()
 
     def get_game_service(self, session: AsyncSession) -> IGameService:

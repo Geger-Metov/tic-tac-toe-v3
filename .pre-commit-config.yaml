@@ -1,7 +1,7 @@
 #   uv tool install pre-commit && pre-commit install
 repos:
-  # Ruff для бэкенда. Настройки берутся из backend/pyproject.toml.
-  # Версию держите близкой к версии ruff в backend/uv.lock (или: pre-commit autoupdate)
+  # Ruff for the backend; settings come from backend/pyproject.toml.
+  # Keep the version close to ruff in backend/uv.lock (or run: pre-commit autoupdate)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.0
     hooks:
@@ -13,10 +13,10 @@ repos:
         files: ^backend/
         exclude: ^backend/migrations/versions/
 
-  # mypy запускается через uv в окружении backend: ему нужны установленные sqlalchemy,
-  # pydantic и т. д. (изолированное окружение pre-commit их не видит).
-  # Проверяется весь пакет сразу (pass_filenames: false), поэтому хук срабатывает
-  # на любое изменение .py в backend/src. Тесты и миграции не проверяем.
+  # mypy runs through uv in the backend environment: it needs sqlalchemy, pydantic, etc.
+  # (pre-commit's isolated environment does not have them). The whole package is
+  # checked at once (pass_filenames: false), so the hook fires on any .py change in
+  # backend/src. Tests and migrations are not type-checked.
   - repo: local
     hooks:
       - id: mypy
@@ -39,7 +39,7 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
 
-  # Prettier из зависимостей frontend (нужен выполненный pnpm install)
+  # Prettier from the frontend dependencies (requires `pnpm install`)
   - repo: local
     hooks:
       - id: prettier
@@ -50,11 +50,11 @@ repos:
         entry: bash -c 'cd frontend && pnpm exec prettier --write --ignore-unknown "${@#frontend/}"' --
         pass_filenames: true
 
-  # Запрещаем коммитить .env (шаблон .env.example разрешён)
+  # Forbid committing .env (the .env.example template is allowed)
   - repo: local
     hooks:
       - id: no-dotenv
-        name: не коммитить .env
+        name: do not commit .env
         language: fail
-        entry: ".env с секретами нельзя коммитить (используйте .env.example)"
+        entry: ".env contains secrets and must not be committed (use .env.example)"
         files: (^|/)\.env$

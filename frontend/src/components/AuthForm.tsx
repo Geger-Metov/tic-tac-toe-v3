@@ -1,27 +1,30 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError } from "../api/client";
-import { useAuth } from "../auth/auth-context";
+import { PostSignupLoginError, useAuth } from "../auth/auth-context";
 
 type Mode = "login" | "register";
 
 function describeError(error: unknown, mode: Mode): string {
+  if (error instanceof PostSignupLoginError)
+    return "Account created, but logging in failed. Switch to Log in and try again.";
   if (error instanceof ApiError) {
-    if (error.status === 401) return "Неверный логин или пароль.";
-    if (error.status === 409) return "Этот логин уже занят. Выберите другой.";
+    if (error.status === 401) return "Wrong username or password.";
+    if (error.status === 409)
+      return "This username is already taken. Choose another.";
     if (error.status === 429) {
       const wait = error.retryAfter
-        ? ` Попробуйте через ${error.retryAfter} с.`
+        ? ` Try again in ${error.retryAfter} s.`
         : "";
-      return `Слишком много неудачных попыток входа.${wait}`;
+      return `Too many failed login attempts.${wait}`;
     }
     if (error.status === 422)
-      return "Проверьте логин и пароль: они не подходят по длине.";
+      return "Check your username and password: they have an invalid length.";
     if (error.status === 0) return error.message;
   }
   return mode === "login"
-    ? "Не удалось войти. Попробуйте ещё раз."
-    : "Не удалось зарегистрироваться. Попробуйте ещё раз.";
+    ? "Could not log in. Please try again."
+    : "Could not sign up. Please try again.";
 }
 
 export function AuthForm() {
@@ -42,13 +45,15 @@ export function AuthForm() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
-    // Те же границы, что и на бэкенде (SignUpRequest). При входе длину не
-    // проверяем: старые аккаунты могли быть созданы по другим правилам.
+    // Same limits as the backend (SignUpRequest). Length is not checked on
+    // login: older accounts may have been created under different rules.
     if (!isLogin) {
-      if (trimmed.length < 3) return setError("Логин — минимум 3 символа.");
-      if (password.length < 6) return setError("Пароль — минимум 6 символов.");
+      if (trimmed.length < 3)
+        return setError("Username must be at least 3 characters.");
+      if (password.length < 6)
+        return setError("Password must be at least 6 characters.");
     } else if (trimmed.length === 0 || password.length === 0) {
-      return setError("Введите логин и пароль.");
+      return setError("Enter your username and password.");
     }
 
     setBusy(true);
@@ -60,30 +65,30 @@ export function AuthForm() {
       setError(describeError(err, mode));
       setBusy(false);
     }
-    // При успехе компонент размонтируется, setBusy не нужен.
+    // On success the component unmounts, so setBusy is not needed.
   };
 
   return (
     <form className="auth-form" onSubmit={onSubmit} noValidate>
-      <div className="mode-switch" role="group" aria-label="Режим">
+      <div className="mode-switch" role="group" aria-label="Mode">
         <button
           type="button"
           aria-pressed={isLogin}
           onClick={() => switchMode("login")}
         >
-          Вход
+          Log in
         </button>
         <button
           type="button"
           aria-pressed={!isLogin}
           onClick={() => switchMode("register")}
         >
-          Регистрация
+          Sign up
         </button>
       </div>
 
       <label>
-        Логин
+        Username
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -95,7 +100,7 @@ export function AuthForm() {
       </label>
 
       <label>
-        Пароль
+        Password
         <input
           type="password"
           value={password}
@@ -112,7 +117,7 @@ export function AuthForm() {
       )}
 
       <button type="submit" className="primary" disabled={busy}>
-        {busy ? "Подождите…" : isLogin ? "Войти" : "Зарегистрироваться"}
+        {busy ? "Please wait…" : isLogin ? "Sign in" : "Create account"}
       </button>
     </form>
   );

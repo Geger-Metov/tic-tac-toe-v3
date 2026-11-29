@@ -11,34 +11,32 @@ import {
   status,
 } from "./helpers.ts";
 
-test.describe("игра с компьютером", () => {
+test.describe("game against the computer", () => {
   test.beforeEach(async ({ page }) => {
     await register(page);
   });
 
-  test("начало партии: ходит игрок, доска пустая", async ({ page }) => {
+  test("a new game starts with an empty board", async ({ page }) => {
     await startGame(page);
 
-    await expect(page.getByRole("button", { name: /: пусто$/ })).toHaveCount(9);
+    await expect(page.getByRole("button", { name: /: empty$/ })).toHaveCount(9);
     await expect(cell(page, 1, 1)).toBeEnabled();
-    await expect(
-      page.getByRole("button", { name: "Новая партия" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "New game" })).toBeVisible();
   });
 
-  test("после хода игрока компьютер отвечает ноликом", async ({ page }) => {
+  test("the computer replies with a nought", async ({ page }) => {
     await startGame(page);
 
     await playMove(page, 2, 2);
 
     await expect(crosses(page)).toHaveCount(1);
     await expect(noughts(page)).toHaveCount(1);
-    await expect(status(page)).toHaveText("Ваш ход");
-    // Занятая клетка больше не доступна.
+    await expect(status(page)).toHaveText("Your turn");
+    // An occupied cell is no longer available.
     await expect(cell(page, 2, 2)).toBeDisabled();
   });
 
-  test("партия продолжается после перезагрузки страницы", async ({ page }) => {
+  test("the game resumes after a page reload", async ({ page }) => {
     await startGame(page);
     await playMove(page, 1, 1);
 
@@ -46,42 +44,42 @@ test.describe("игра с компьютером", () => {
 
     await expect(crosses(page)).toHaveCount(1);
     await expect(noughts(page)).toHaveCount(1);
-    await expect(status(page)).toHaveText("Ваш ход");
+    await expect(status(page)).toHaveText("Your turn");
   });
 
-  test("партия доигрывается до конца, компьютер не проигрывает", async ({
+  test("a game plays to the end and the computer never loses", async ({
     page,
   }) => {
     await startGame(page);
 
     const result = await playUntilFinished(page);
 
-    // Минимакс не проигрывает: остаётся ничья или победа компьютера.
-    expect(result).toMatch(/^(Ничья|Победил компьютер)$/);
+    // Minimax never loses: the result is a draw or a computer win.
+    expect(result).toMatch(/^(Draw|The computer won)$/);
     await expect(status(page)).toHaveText(FINISHED);
-    // По окончании ходить нельзя ни в одну клетку.
+    // Once the game is over, no cell can be played.
     await expect(page.locator("button.cell:enabled")).toHaveCount(0);
   });
 
-  test("«Новая партия» начинает с чистой доски", async ({ page }) => {
+  test('"New game" starts with a clean board', async ({ page }) => {
     await startGame(page);
     await playMove(page, 2, 2);
 
-    await page.getByRole("button", { name: "Новая партия" }).click();
+    await page.getByRole("button", { name: "New game" }).click();
 
-    await expect(status(page)).toHaveText("Ваш ход");
-    await expect(page.getByRole("button", { name: /: пусто$/ })).toHaveCount(9);
+    await expect(status(page)).toHaveText("Your turn");
+    await expect(page.getByRole("button", { name: /: empty$/ })).toHaveCount(9);
     await expect(crosses(page)).toHaveCount(0);
     await expect(noughts(page)).toHaveCount(0);
   });
 
-  test("после окончания партии можно сыграть новую", async ({ page }) => {
+  test("a new game can be started after one ends", async ({ page }) => {
     await startGame(page);
     await playUntilFinished(page);
 
-    await page.getByRole("button", { name: "Новая партия" }).click();
+    await page.getByRole("button", { name: "New game" }).click();
 
-    await expect(status(page)).toHaveText("Ваш ход");
+    await expect(status(page)).toHaveText("Your turn");
     await expect(cell(page, 1, 1)).toBeEnabled();
   });
 });

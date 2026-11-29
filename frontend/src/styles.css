@@ -1,4 +1,4 @@
-/* Тетрадный лист в клетку. Крестики — чернила, нолики — красная ручка. */
+/* Squared notebook paper. Crosses are ink, noughts are red pen. */
 
 :root {
   --paper: #eef3f7;
@@ -58,7 +58,7 @@ input {
   outline-offset: 3px;
 }
 
-/* ---- каркас ---------------------------------------------------------------- */
+/* ---- layout ---- */
 
 .page {
   min-height: 100vh;
@@ -99,7 +99,7 @@ input {
   color: var(--ink);
 }
 
-/* ---- экран входа -------------------------------------------------------------- */
+/* ---- login screen ---- */
 
 .welcome {
   width: 100%;
@@ -198,7 +198,7 @@ input {
   text-align: center;
 }
 
-/* ---- экран игры --------------------------------------------------------------- */
+/* ---- game screen ---- */
 
 .game {
   max-width: 520px;
@@ -223,7 +223,7 @@ input {
   color: var(--pen);
 }
 
-/* ---- доска -------------------------------------------------------------------- */
+/* ---- board ---- */
 
 .board {
   position: relative;
@@ -272,7 +272,7 @@ input {
   opacity: 0.9;
 }
 
-/* Штрих «прорисовывается» при появлении отметки. */
+/* The stroke draws itself when a mark appears. */
 .mark path,
 .strike {
   stroke-dasharray: 1;

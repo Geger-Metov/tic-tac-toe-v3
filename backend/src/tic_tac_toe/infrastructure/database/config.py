@@ -7,14 +7,10 @@ load_env()
 
 def get_database_url() -> str:
     """
-    Возвращает connection string для подключения к PostgreSQL.
+    Return the PostgreSQL connection string.
 
-    В Docker (см. compose.yaml) переменная DATABASE_URL приходит уже готовая:
-        postgresql+asyncpg://user:password@db:5432/ttt_db
-
-    Локально (не в контейнере) DATABASE_URL обычно не задана — тогда строка
-    собирается из отдельных POSTGRES_* переменных, которые к этому моменту
-    уже подхватились из .env (или остались на дефолтах — localhost).
+    DATABASE_URL (set by compose in Docker) wins; otherwise the URL is built from the
+    POSTGRES_* variables, defaulting to localhost.
     """
     url = os.getenv("DATABASE_URL")
     if url:

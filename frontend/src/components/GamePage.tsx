@@ -3,20 +3,21 @@ import { ApiError, api } from "../api/client";
 import type { Game, Grid, User } from "../api/types";
 import { Board } from "./Board";
 
-const GAME_KEY = "ttt.game"; // id текущей партии: на бэкенде пока нет «моих активных игр»
+// Id of the current game, per user: the backend has no "my active games" yet.
+const gameKey = (userId: string) => `ttt.game.${userId}`;
 
-function storedGameId(): string | null {
+function storedGameId(userId: string): string | null {
   try {
-    return localStorage.getItem(GAME_KEY);
+    return localStorage.getItem(gameKey(userId));
   } catch {
     return null;
   }
 }
 
-function storeGameId(id: string | null): void {
+function storeGameId(userId: string, id: string | null): void {
   try {
-    if (id === null) localStorage.removeItem(GAME_KEY);
-    else localStorage.setItem(GAME_KEY, id);
+    if (id === null) localStorage.removeItem(gameKey(userId));
+    else localStorage.setItem(gameKey(userId), id);
   } catch {
     /* ignore */
   }
@@ -26,20 +27,20 @@ function describeError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 0) return error.message;
     if (error.status === 409)
-      return "Ход не принят: партия уже изменилась. Доска обновлена.";
-    if (error.status === 400) return "Ход не принят. Доска обновлена.";
+      return "Move rejected: the game has changed. Board refreshed.";
+    if (error.status === 400) return "Move rejected. Board refreshed.";
   }
-  return "Что-то пошло не так. Попробуйте ещё раз.";
+  return "Something went wrong. Please try again.";
 }
 
-function statusText(game: Game | null, user: User, busy: boolean): string {
-  if (game === null) return "Начните партию";
+function statusText(game: Game | null, user: User, moving: boolean): string {
+  if (game === null) return "Start a game";
   const { status, player_id } = game.state;
   if (status === "WIN")
-    return player_id === user.id ? "Вы победили!" : "Победил компьютер";
-  if (status === "DRAW") return "Ничья";
-  if (busy) return "Компьютер отвечает…";
-  return player_id === user.id ? "Ваш ход" : "Ход компьютера";
+    return player_id === user.id ? "You won!" : "The computer won";
+  if (status === "DRAW") return "Draw";
+  if (moving) return "Computer is thinking…";
+  return player_id === user.id ? "Your turn" : "Computer's turn";
 }
 
 export function GamePage({
@@ -50,27 +51,29 @@ export function GamePage({
   onLogout: () => void;
 }) {
   const [game, setGame] = useState<Game | null>(null);
-  // Загружаем партию только если id сохранён с прошлого раза.
-  const [loading, setLoading] = useState(() => storedGameId() !== null);
+  // Load a game only if its id was saved last time.
+  const [loading, setLoading] = useState(() => storedGameId(user.id) !== null);
+  // busy disables the controls; moving is true only during the move request.
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Продолжаем партию, начатую до перезагрузки страницы.
+  // Resume a game started before the page was reloaded.
   useEffect(() => {
     let cancelled = false;
-    const id = storedGameId();
+    const id = storedGameId(user.id);
     if (id === null) return;
     api
       .getGame(id)
       .then((g) => {
         if (!cancelled && g.vs_computer && g.player_x_id === user.id)
           setGame(g);
-        else if (!cancelled) storeGameId(null);
+        else if (!cancelled) storeGameId(user.id, null);
       })
       .catch((e) => {
-        // Игры нет или она чужая — забываем; при сетевой ошибке тоже не страшно.
+        // The game is gone or not ours: forget it. Other errors keep the id.
         if (e instanceof ApiError && (e.status === 404 || e.status === 403))
-          storeGameId(null);
+          storeGameId(user.id, null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -85,14 +88,14 @@ export function GamePage({
     setError(null);
     try {
       const created = await api.createGameVsComputer();
-      storeGameId(created.id);
+      storeGameId(user.id, created.id);
       setGame(created);
     } catch (e) {
       setError(describeError(e));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [user.id]);
 
   const myTurn =
     game !== null &&
@@ -104,15 +107,16 @@ export function GamePage({
       return;
 
     const previous = game;
-    // Игрок — создатель партии, то есть X (1). Рисуем свой ход сразу, не ждём ответа.
+    // The player created the game, so they are X (1). Draw the move right away.
     const grid: Grid = game.board.grid.map((r) => [...r]);
     grid[row][col] = 1;
     setGame({ ...game, board: { grid } });
     setBusy(true);
+    setMoving(true);
     setError(null);
 
     try {
-      // В ответе уже есть ответ компьютера.
+      // The response already contains the computer's reply.
       setGame(await api.makeMove(game.id, grid));
     } catch (e) {
       setGame(previous);
@@ -121,11 +125,12 @@ export function GamePage({
         try {
           setGame(await api.getGame(previous.id));
         } catch {
-          /* оставляем откат к предыдущему состоянию */
+          /* keep the rollback to the previous state */
         }
       }
     } finally {
       setBusy(false);
+      setMoving(false);
     }
   };
 
@@ -143,7 +148,7 @@ export function GamePage({
       <header className="topbar">
         <span className="who">{user.login}</span>
         <button type="button" className="link" onClick={onLogout}>
-          Выйти
+          Log out
         </button>
       </header>
 
@@ -152,7 +157,7 @@ export function GamePage({
           className={`status${finished ? " status-final" : ""}`}
           aria-live="polite"
         >
-          {loading ? "Загрузка…" : statusText(game, user, busy)}
+          {loading ? "Loading…" : statusText(game, user, moving)}
         </h1>
 
         <Board
@@ -174,11 +179,11 @@ export function GamePage({
             onClick={startGame}
             disabled={busy}
           >
-            {game === null ? "Играть с компьютером" : "Новая партия"}
+            {game === null ? "Play against the computer" : "New game"}
           </button>
         )}
         {!loading && game === null && (
-          <p className="hint">Вы играете крестиками и ходите первым.</p>
+          <p className="hint">You play X and move first.</p>
         )}
       </main>
     </div>

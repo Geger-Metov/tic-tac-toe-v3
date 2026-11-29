@@ -11,6 +11,9 @@ export interface AuthValue {
   logout: () => void;
 }
 
+/** Signup succeeded but the automatic login that follows it failed. */
+export class PostSignupLoginError extends Error {}
+
 export const AuthContext = createContext<AuthValue | null>(null);
 
 export function useAuth(): AuthValue {

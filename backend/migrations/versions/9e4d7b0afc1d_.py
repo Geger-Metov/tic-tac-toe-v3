@@ -53,7 +53,7 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_users_login"), table_name="users")
     op.drop_table("users")
     op.drop_table("games")
-    # Enum-тип создаётся вместе с таблицей, но сам не удаляется: без этого
-    # повторный upgrade после downgrade падает ("type game_status already exists").
+    # The enum type is created with the table but not dropped with it; without this, a
+    # re-upgrade after a downgrade fails ("type game_status already exists").
     op.execute("DROP TYPE IF EXISTS game_status")
     # ### end Alembic commands ###

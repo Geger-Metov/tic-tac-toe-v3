@@ -52,7 +52,7 @@ def _state_to_columns(state: GameState) -> tuple[GameStatus, UUID | None]:
 
 
 def _require_player(status: GameStatus, player_id: UUID | None) -> UUID:
-    # Целостность данных: для PLAYER_TURN/WIN игрок обязан быть указан.
+    # Data integrity: PLAYER_TURN and WIN must have a player.
     if player_id is None:
         raise ValueError(f"Status {status!r} requires status_player_id, got NULL")
     return player_id

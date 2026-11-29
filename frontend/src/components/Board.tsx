@@ -15,7 +15,7 @@ const LINES: [number, number][][] = [
   [[0, 2], [1, 1], [2, 0]],
 ];
 
-/** Выигрышная линия (если есть) — для зачёркивания. */
+/** The winning line, if any, used for the strike-through. */
 function findWinningLine(grid: Grid): [number, number][] | null {
   for (const line of LINES) {
     const [a, b, c] = line.map(([r, col]) => grid[r][col]);
@@ -26,12 +26,12 @@ function findWinningLine(grid: Grid): [number, number][] | null {
 
 const center = (index: number) => index * STEP + STEP / 2;
 const symbolName = (cell: Cell) =>
-  cell === 1 ? "крестик" : cell === -1 ? "нолик" : "пусто";
+  cell === 1 ? "cross" : cell === -1 ? "nought" : "empty";
 
 function Mark({ cell, row, col }: { cell: Cell; row: number; col: number }) {
   const cx = center(col);
   const cy = center(row);
-  // pathLength=1 + dash-анимация в CSS: штрих «прорисовывается» при появлении.
+  // pathLength=1 + dash animation in CSS: the stroke draws itself on appear.
   if (cell === 1) {
     return (
       <g className="mark mark-x">
@@ -59,9 +59,9 @@ function Mark({ cell, row, col }: { cell: Cell; row: number; col: number }) {
 
 interface BoardProps {
   grid: Grid;
-  /** Клик по клетке; undefined — доска только для просмотра. */
+  /** Cell click handler; undefined means the board is view-only. */
   onCellClick?: (row: number, col: number) => void;
-  /** Можно ли сейчас ходить (иначе клетки неактивны). */
+  /** Whether moves are allowed now (otherwise cells are disabled). */
   interactive?: boolean;
 }
 
@@ -75,7 +75,7 @@ export function Board({ grid, onCellClick, interactive = false }: BoardProps) {
         className="board-art"
         aria-hidden="true"
       >
-        {/* сетка — четыре «карандашные» линии с лёгким изгибом */}
+        {/* grid: four slightly curved pencil lines */}
         <g className="board-lines">
           <path d={`M ${STEP} 8 Q ${STEP + 3} 150 ${STEP - 2} 292`} />
           <path
@@ -111,7 +111,7 @@ export function Board({ grid, onCellClick, interactive = false }: BoardProps) {
               type="button"
               className="cell"
               disabled={!interactive || cell !== 0}
-              aria-label={`Строка ${r + 1}, столбец ${c + 1}: ${symbolName(cell)}`}
+              aria-label={`Row ${r + 1}, column ${c + 1}: ${symbolName(cell)}`}
               onClick={() => onCellClick?.(r, c)}
             />
           )),
