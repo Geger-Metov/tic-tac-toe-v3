@@ -1,6 +1,6 @@
 # Tic-Tac-Toe
 
-[![CI](https://github.com/<YOUR_USER>/<YOUR_REPO>/actions/workflows/ci.yml/badge.svg)](https://github.com/<YOUR_USER>/<YOUR_REPO>/actions/workflows/ci.yml)
+[![CI](https://github.com/Geger-Metov/tic-tac-toe-v3/actions/workflows/ci.yml/badge.svg)](https://github.com/Geger-Metov/tic-tac-toe-v3/actions/workflows/ci.yml)
 
 A tic-tac-toe REST API with an unbeatable minimax opponent, JWT authentication with
 single-use refresh tokens, a leaderboard, and a small React client.
@@ -99,7 +99,3 @@ pnpm e2e          # Playwright; needs the full stack (docker compose up)
 - CI (`.github/workflows/ci.yml`): the same checks plus migrations (`alembic upgrade head`, `alembic check`),
   tests with coverage, a Docker build with a smoke test through nginx, and Playwright e2e tests.
 - Dependency audit: a separate weekly workflow, also run when lock files change.
-
-## License
-
-[MIT](LICENSE)
