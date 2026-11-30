@@ -84,6 +84,16 @@ pnpm e2e          # Playwright; needs the full stack (docker compose up)
 - **Layers.** `domain` (models, interfaces, exceptions) → `datasource` (repositories, service
   implementations) → `web` (routes, request/response models), wired in `di/container.py`.
 
+## Project history
+
+This is the third iteration of the project; each version was rebuilt on top of the lessons of the previous one.
+
+| Version                                             | What it introduced                                                                                                                                                           |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [v1](https://github.com/Geger-Metov/tic-tac-toe)    | FastAPI basics: minimax opponent, layered architecture with DI, in-memory storage                                                                                            |
+| [v2](https://github.com/Geger-Metov/tic-tac-toe-v2) | PostgreSQL + async SQLAlchemy, Alembic, users with Basic Auth, player-vs-player games, Docker, unit and integration tests                                                    |
+| **v3** (this repo)                                  | JWT with rotating refresh tokens in Redis, login rate limiting, row-level locking, memoized minimax, Celery background jobs, React client, `mypy --strict`, CI and e2e tests |
+
 ## Known limitations
 
 - Tokens are kept in `localStorage` (simple, but exposed to XSS); nginx sets a strict CSP to
