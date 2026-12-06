@@ -81,7 +81,7 @@ services:
   # RabbitMQ: Celery broker. Pinned to 4.2 on purpose: 4.3 forbids transient
   # non-exclusive queues by default, which Celery's control/event queues are.
   rabbitmq:
-    image: rabbitmq:4.2-management-alpine
+    image: rabbitmq:4.4-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ttt}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-ttt}
